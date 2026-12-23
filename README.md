@@ -272,6 +272,7 @@ proyek).
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total. Kategori bawaan mengikuti COA umum (akun pendapatan & beban, mis. `5402 - Biaya Bahan Bakar & Pelumas`); ekspor Buku Kas COA membaca kode 4 digit di awal nama kategori |
 | **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor. Punya kolom **Kode Kas** (mis. `KTR` = Kantor Utama) di samping kode proyek. |
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
+| **Jurnal** | Jurnal umum perusahaan (grup Perusahaan): entri tanggal, no. bukti otomatis (`JU-001`), keterangan, dan baris akun COA dengan debit/kredit; total debit wajib sama dengan total kredit; CRUD. |
 | **Kode Kas** | Master kode kas perusahaan di grup Perusahaan (di luar modul proyek): kode pendek + keterangan (mis. `KTR` = Kantor Utama), jumlah pemakaian di cashflow perusahaan dan transaksi proyek, kolom Debit (uang masuk), Kredit (uang keluar), dan Saldo (saldo awal + Debit − Kredit), CRUD. Saldo awal diisi di form kode kas. Debit/Kredit menjumlahkan cashflow perusahaan dan transaksi proyek tanpa menghitung dua kali transaksi proyek hasil sinkron. Kode ikut ditawarkan sebagai saran di form cashflow dan form transaksi |
 
 **Sinkron cashflow ↔ buku kas proyek**: transaksi cashflow perusahaan yang
@@ -308,6 +309,9 @@ PUT    /api/transactions/:id    ubah transaksi proyek
 DELETE /api/transactions/:id    hapus transaksi proyek
 GET    /api/cashflow            transaksi cashflow perusahaan
 POST   /api/cashflow/sync       sinkronkan cashflow berkode proyek ke buku kas proyek
+POST   /api/journals            buat jurnal umum (baris debit/kredit harus seimbang)
+PUT    /api/journals/:id        ubah jurnal
+DELETE /api/journals/:id        hapus jurnal
 POST   /api/cashflow            buat transaksi cashflow (kind: masuk/keluar)
 PUT    /api/cashflow/:id        ubah transaksi cashflow
 DELETE /api/cashflow/:id        hapus transaksi cashflow

@@ -87,7 +87,7 @@ const slug = (value) => String(value || "").replace(/[^a-zA-Z0-9]+/g, "-").repla
 
 /* --------------------------------------------------------------------- data */
 
-let db = { projects: [], categories: [], transactions: [], cashflow: [], assets: [], cash_codes: [] };
+let db = { projects: [], categories: [], transactions: [], cashflow: [], assets: [], journals: [], accounts: [], cash_codes: [] };
 /* Akun yang sedang masuk, dari GET /api/me. */
 let me = null;
 const state = { users: [] };
@@ -1444,6 +1444,167 @@ function openCashCodeModal(cashCodeId = null) {
   });
 }
 
+/* ---------------------------------------------------------------- jurnal */
+
+function journalAccountName(code) {
+  const account = (db.accounts || []).find((item) => item.code === code);
+  return account ? account.name : "";
+}
+
+function journalsSorted() {
+  return [...(db.journals || [])].sort(
+    (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (b.id || 0) - (a.id || 0),
+  );
+}
+
+function journalView() {
+  const rows = journalsSorted();
+  let sumDebit = 0;
+  let sumCredit = 0;
+  for (const row of rows) {
+    for (const line of row.lines || []) {
+      sumDebit += Number(line.debit) || 0;
+      sumCredit += Number(line.credit) || 0;
+    }
+  }
+
+  return `
+  <header class="page-head">
+    <div><h1>Jurnal</h1><p>Jurnal umum perusahaan — setiap entri harus seimbang: total debit sama dengan total kredit</p></div>
+    <div class="head-actions">
+      <button class="btn primary" data-action="new-journal">+ Jurnal</button>
+    </div>
+  </header>
+
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tanggal</th><th>No. Bukti</th><th>Keterangan</th><th>Kode Akun</th><th>Nama Akun</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Aksi</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows
+                .map((row) => {
+                  const lines = row.lines || [];
+                  return lines
+                    .map(
+                      (line, index) => `<tr>
+                        ${index === 0 ? `<td rowspan="${lines.length}">${esc(fmtDate(row.date))}</td>
+                        <td rowspan="${lines.length}" class="strong">${esc(row.ref || "—")}</td>
+                        <td rowspan="${lines.length}">${esc(row.description || "")}</td>` : ""}
+                        <td>${esc(line.account)}</td>
+                        <td>${esc(journalAccountName(line.account))}${line.memo ? `<br><small>${esc(line.memo)}</small>` : ""}</td>
+                        <td class="num">${line.debit ? rp(line.debit) : "—"}</td>
+                        <td class="num">${line.credit ? rp(line.credit) : "—"}</td>
+                        ${index === 0 ? `<td rowspan="${lines.length}" class="num">
+                          <button class="btn small" data-action="edit-journal" data-id="${row.id}">Ubah</button>
+                          <button class="btn small danger" data-action="delete-journal" data-id="${row.id}">Hapus</button>
+                        </td>` : ""}
+                      </tr>`,
+                    )
+                    .join("");
+                })
+                .join("")
+            : `<tr><td colspan="8"><p class="empty">Belum ada jurnal. Tambahkan lewat tombol + Jurnal.</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>
+
+  <p class="ledger-foot"><span class="summary">${rows.length} jurnal · Total debit ${rp(sumDebit)} · Total kredit ${rp(sumCredit)}</span></p>`;
+}
+
+function journalLineRowHtml(line = {}) {
+  const accounts = db.accounts || [];
+  return `<div class="journal-line" style="display:grid;grid-template-columns:minmax(180px,2fr) 1fr 1fr 1.4fr auto;gap:8px;align-items:end;margin-bottom:8px">
+    <div class="field"><label>Akun COA</label><select name="account" class="journal-account">
+      <option value="">— Pilih akun —</option>
+      ${accounts.map((a) => `<option value="${esc(a.code)}"${line.account === a.code ? " selected" : ""}>${esc(a.code)} - ${esc(a.name)}</option>`).join("")}
+    </select></div>
+    <div class="field"><label>Debit</label><input type="text" name="debit" data-money inputmode="numeric" value="${line.debit ? num(line.debit) : ""}" placeholder="0"></div>
+    <div class="field"><label>Kredit</label><input type="text" name="credit" data-money inputmode="numeric" value="${line.credit ? num(line.credit) : ""}" placeholder="0"></div>
+    <div class="field"><label>Memo</label><input type="text" name="memo" value="${esc(line.memo || "")}" placeholder="Opsional"></div>
+    <button type="button" class="btn small danger journal-remove" title="Hapus baris">×</button>
+  </div>`;
+}
+
+function openJournalModal(journalId = null) {
+  const row = journalId ? (db.journals || []).find((item) => item.id === Number(journalId)) : null;
+  const lines = row?.lines?.length ? row.lines : [{}, {}];
+  const body = `
+    <div class="form-grid">
+      <div class="field-row">
+        ${field("Tanggal", `<input type="date" name="date" id="f-date" value="${row?.date ?? todayIso()}">`)}
+        ${field("No. bukti", textInput("jref", row?.ref ?? "", "Otomatis — JU-001"))}
+      </div>
+      ${field("Keterangan", textInput("jdescription", row?.description ?? "", "Contoh: Penyesuaian biaya operasional"))}
+    </div>
+    <div class="field">
+      <label>Baris jurnal (total debit = total kredit)</label>
+      <div id="journal-lines">${lines.map((line) => journalLineRowHtml(line)).join("")}</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn small" id="journal-add-line">+ Tambah baris</button>
+        <small id="journal-balance"></small>
+      </div>
+    </div>`;
+
+  const form = showModal({
+    title: row ? "Ubah jurnal" : "Jurnal baru",
+    subtitle: "Pilih akun COA, lalu isi debit atau kredit tiap baris. Total debit harus sama dengan total kredit.",
+    body,
+    onSubmit: async (element) => {
+      const payload = {
+        date: element.querySelector("#f-date").value,
+        ref: element.querySelector('[name="jref"]').value,
+        description: element.querySelector('[name="jdescription"]').value,
+        lines: [...element.querySelectorAll("#journal-lines .journal-line")].map((lineEl) => ({
+          account: lineEl.querySelector(".journal-account").value,
+          debit: money(lineEl.querySelector('[name="debit"]').value),
+          credit: money(lineEl.querySelector('[name="credit"]').value),
+          memo: lineEl.querySelector('[name="memo"]').value,
+        })),
+      };
+      if (!payload.date) throw new Error("Tanggal wajib diisi.");
+      if (row) {
+        await api(`/journals/${row.id}`, { method: "PUT", body: payload });
+      } else {
+        await api("/journals", { method: "POST", body: payload });
+      }
+      await reload();
+      toast(row ? "Jurnal diperbarui." : "Jurnal disimpan.");
+    },
+  });
+
+  const container = form.querySelector("#journal-lines");
+  const balance = form.querySelector("#journal-balance");
+  const updateBalance = () => {
+    let debit = 0;
+    let credit = 0;
+    for (const lineEl of container.querySelectorAll(".journal-line")) {
+      debit += money(lineEl.querySelector('[name="debit"]').value);
+      credit += money(lineEl.querySelector('[name="credit"]').value);
+    }
+    balance.textContent = `Total debit ${rp(debit)} · Total kredit ${rp(credit)}${debit === credit ? " (seimbang)" : " (belum seimbang)"}`;
+  };
+  const wire = (lineEl) => {
+    lineEl.querySelector(".journal-remove").addEventListener("click", () => {
+      if (container.querySelectorAll(".journal-line").length <= 2) {
+        toast("Jurnal minimal 2 baris.", "error");
+        return;
+      }
+      lineEl.remove();
+      updateBalance();
+    });
+    lineEl.querySelectorAll("input").forEach((input) => input.addEventListener("input", updateBalance));
+  };
+  container.querySelectorAll(".journal-line").forEach(wire);
+  form.querySelector("#journal-add-line").addEventListener("click", () => {
+    container.insertAdjacentHTML("beforeend", journalLineRowHtml({}));
+    wire(container.lastElementChild);
+    updateBalance();
+  });
+  updateBalance();
+}
+
 /* -------------------------------------------------------------- pengguna */
 
 async function loadUsers() {
@@ -1862,6 +2023,7 @@ const VIEWS = {
   projects: projectsView,
   categories: categoriesView,
   "cash-codes": cashCodesView,
+  journals: journalView,
   cashflow: cashflowView,
   assets: assetsView,
   users: usersView,
@@ -2690,6 +2852,32 @@ async function handleAction(action, element) {
     case "select-cash-code":
       ui.cashCodeSelected = id;
       return render();
+
+    case "new-journal":
+      return openJournalModal();
+
+    case "edit-journal":
+      if (!id) return toast("Pilih satu jurnal terlebih dahulu.", "error");
+      return openJournalModal(id);
+
+    case "delete-journal": {
+      if (!id) return toast("Pilih satu jurnal terlebih dahulu.", "error");
+      const row = (db.journals || []).find((item) => item.id === id);
+      if (!row) return undefined;
+      const yes = await askConfirm({
+        title: "Hapus jurnal",
+        message: `Hapus jurnal "${row.ref || ""} ${row.description || ""}"?`,
+      });
+      if (!yes) return undefined;
+      try {
+        await api(`/journals/${id}`, { method: "DELETE" });
+        await reload();
+        toast("Jurnal dihapus.");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return undefined;
+    }
 
     case "new-transaction":
       return openTransactionModal(null, ui.view === "ledger" ? ui.ledger.projectId : ui.projectId);

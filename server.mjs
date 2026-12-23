@@ -30,6 +30,7 @@ import {
   createCashCode,
   createCashflow,
   createCategory,
+  createJournal,
   createProject,
   createTransaction,
   createUser,
@@ -38,6 +39,7 @@ import {
   deleteCashCode,
   deleteCashflow,
   deleteCategory,
+  deleteJournal,
   deleteProject,
   deleteTransaction,
   deleteUser,
@@ -57,6 +59,7 @@ import {
   updateCashCode,
   updateCashflow,
   updateCategory,
+  updateJournal,
   updateProject,
   updatePhoto,
   updateTransaction,
@@ -361,6 +364,7 @@ async function handleApi(req, res, url) {
       resource === "cashflow" ||
       resource === "assets" ||
       resource === "cash-codes" ||
+      resource === "journals" ||
       (resource === "projects" && method !== "GET") ||
       (resource === "transactions" && method === "DELETE");
     if (blocked) {
@@ -446,6 +450,13 @@ async function handleApi(req, res, url) {
     if (id && method === "PUT") return sendJson(res, 200, await updateCashCode(id, await readJson(req)));
     if (id && method === "DELETE") return sendJson(res, 200, await deleteCashCode(id));
     throw new HttpError(405, "Metode tidak didukung untuk kode kas.");
+  }
+
+  if (resource === "journals") {
+    if (!id && method === "POST") return sendJson(res, 201, await createJournal(actor, await readJson(req)));
+    if (id && method === "PUT") return sendJson(res, 200, await updateJournal(actor, id, await readJson(req)));
+    if (id && method === "DELETE") return sendJson(res, 200, await deleteJournal(actor, id));
+    throw new HttpError(405, "Metode tidak didukung untuk jurnal.");
   }
 
   if (resource === "assets") {
