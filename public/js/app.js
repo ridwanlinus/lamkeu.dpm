@@ -326,7 +326,7 @@ function filterTransactions({ projectId = null, categoryId = null, kind = null, 
         color: category?.color || "#2A3565",
         grp: category?.grp || "—",
         project: project?.name || "—",
-        project_code: shortProjectCode(project),
+        project_code: t.project_code || shortProjectCode(project),
       };
     })
     .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
@@ -2133,6 +2133,7 @@ function openTransactionModal(transactionId = null, presetProject = null) {
         ${field("Nominal", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="${trx ? num(trx.amount) : ""}" placeholder="0">`)}
       </div>
       ${field("Kode kas (opsional)", `<input type="text" name="cash_code" id="f-cash_code" list="tx-cash-codes" value="${esc(trx?.cash_code ?? "")}" placeholder="Kosongkan atau pilih kode kas"><datalist id="tx-cash-codes">${cashCodeOptionsHtml((db.transactions || []).map((item) => item.cash_code))}</datalist>`)}
+      ${field("Kode proyek (opsional)", `<input type="text" name="project_code" id="f-project_code" list="tx-project-codes" value="${esc(trx?.project_code ?? shortProjectCode(projectById(projectId)))}" placeholder="BPK untuk proyek, KTR untuk kantor"><datalist id="tx-project-codes">${[...new Set([...(db.projects || []).map(shortProjectCode).filter(Boolean), ...(db.transactions || []).map((item) => item.project_code).filter(Boolean), "KTR"])].map((code) => `<option value="${esc(code)}"></option>`).join("")}</datalist>`)}
       ${field("Keterangan", textInput("description", trx?.description ?? "", "Contoh: Pembelian besi beton 12 mm"))}
       ${field("No. referensi", textInput("ref", trx?.ref ?? "", "Otomatis — CO-001/KODE/XII/2026"))}
     </div>`;
@@ -2152,6 +2153,7 @@ function openTransactionModal(transactionId = null, presetProject = null) {
         amount: money(data.get("amount")),
         description: data.get("description"),
         cash_code: data.get("cash_code"),
+        project_code: data.get("project_code"),
         ref: data.get("ref"),
       };
       if (!payload.category_id) throw new Error("Pilih kategori transaksi.");
@@ -2171,6 +2173,17 @@ function openTransactionModal(transactionId = null, presetProject = null) {
   kindSelect.addEventListener("change", () => {
     categorySelect.innerHTML = categoryOptions(kindSelect.value, null);
   });
+  /* Ganti proyek: kode proyek ikut menyesuaikan bila belum diubah manual. */
+  const projectSelect = form.querySelector("#f-project");
+  const projectCodeInput = form.querySelector("#f-project_code");
+  if (projectSelect && projectCodeInput) {
+    const original = shortProjectCode(projectById(Number(projectSelect.value)));
+    projectSelect.addEventListener("change", () => {
+      if (!projectCodeInput.value || projectCodeInput.value === original) {
+        projectCodeInput.value = shortProjectCode(projectById(Number(projectSelect.value)));
+      }
+    });
+  }
   form.querySelector("#f-amount")?.focus();
 }
 
