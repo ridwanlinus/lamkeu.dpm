@@ -172,8 +172,9 @@ GOOGLE_CLIENT_ID=...           # opsional: daftar/masuk dengan Google
 GOOGLE_CLIENT_SECRET=...
 ```
 
-Project `lamkeu.dpm` (`https://lamkeudpm.vercel.app`) **tidak** terhubung ke
-GitHub, jadi `git push` tidak memicu deploy. Deploy dari folder `web/`:
+Project `lamkeu.dpm` (`https://lamkeudpm.vercel.app`) terhubung ke repo GitHub
+`ridwanlinus/lamkeu.dpm` (branch `main`), jadi `git push` ke `main` langsung
+memicu deploy produksi. Deploy manual dari folder `web/` tetap bisa:
 
 ```bash
 cd ~/Desktop/DPM/LamanKeuangan/web
@@ -269,7 +270,7 @@ proyek).
 | **Buku Kas Proyek** | Buku kas gabungan atau khusus satu proyek, filter proyek/kategori/jenis/periode/pencarian, tambah/ubah/hapus transaksi |
 | **Master Proyek** | CRUD proyek: kode, nama, klien, lokasi, anggaran, periode, status, catatan |
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total |
-| **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor |
+| **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor. Punya kolom **Kode Kas** (mis. `KTR` = Kantor Utama) di samping kode proyek. |
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
 
 **Ekspor Excel** di setiap layar menghasilkan berkas `.xlsx` asli dengan kop

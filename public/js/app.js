@@ -340,6 +340,10 @@ const CASHFLOW_CATEGORIES = [
 
 const cashflowKindLabel = (kind) => (kind === "masuk" ? "Cash In" : "Cash Out");
 
+/* Kode kas: KTR dipakai untuk kas Kantor Utama. */
+const KAS_CODE_LABELS = { KTR: "Kantor Utama" };
+const kasCodeTitle = (code) => KAS_CODE_LABELS[String(code || "").trim().toUpperCase()] || "";
+
 const cashflowProjectCode = (row) => String(row?.project_code || "KTR").trim().toUpperCase() || "KTR";
 
 function cashflowProjectCodes() {
@@ -379,7 +383,7 @@ function cashflowRows() {
       if (!inPeriod(row.date, cashflowFilterPeriod())) return false;
       if (!cashflowInRange(row.date)) return false;
       if (!needle) return true;
-      return [row.category, row.project_code, row.description, row.ref]
+      return [row.category, row.project_code, row.cash_code, row.description, row.ref]
         .some((value) => String(value || "").toLowerCase().includes(needle));
     })
     .sort((a, b) =>
@@ -452,13 +456,14 @@ function cashflowCategoryBreakdown(kind, period = "all") {
 function cashflowRowsHtml() {
   const rows = cashflowRows();
   if (!rows.length) {
-    return `<tr><td colspan="8"><p class="empty">Belum ada transaksi cashflow yang cocok. Catat cash in atau cash out lewat tombol + Transaksi.</p></td></tr>`;
+    return `<tr><td colspan="9"><p class="empty">Belum ada transaksi cashflow yang cocok. Catat cash in atau cash out lewat tombol + Transaksi.</p></td></tr>`;
   }
   return rows
     .map(
       (row) => `<tr class="clickable${ui.cashflow.selected === row.id ? " selected" : ""}" data-action="select-cashflow" data-id="${row.id}">
         <td>${fmtDate(row.date)}</td>
         <td>${esc(row.project_code || "KTR")}</td>
+        <td${row.cash_code ? ` title="${esc(kasCodeTitle(row.cash_code))}"` : ""}>${esc(row.cash_code || "—")}</td>
         <td>${esc(row.category || "Lainnya")}</td>
         <td>${esc(row.description || "—")}</td>
         <td><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
@@ -1601,7 +1606,7 @@ function cashflowView() {
   <article class="card" style="padding-top:10px">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode Proyek</th><th>Kode Kas</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
         <tbody id="cashflow-body">${cashflowRowsHtml()}</tbody>
       </table>
     </div>
@@ -2011,6 +2016,11 @@ function openCashflowModal(cashflowId = null) {
         <datalist id="cashflow-projects">${[...new Set([...(db.projects || []).map((item) => String(item.ref_code || "").replace(/^PRO-/i, "").toUpperCase()).filter(Boolean), "KTR"])].map((code) => `<option value="${esc(code)}"></option>`).join("")}</datalist>`,
       )}
       ${field(
+        "Kode kas (opsional)",
+        `<input type="text" name="cash_code" id="f-cash_code" list="cashflow-cash-codes" value="${esc(row?.cash_code ?? "")}" placeholder="KTR untuk Kantor Utama">
+        <datalist id="cashflow-cash-codes">${[...new Set([...Object.keys(KAS_CODE_LABELS), ...(db.cashflow || []).map((item) => item.cash_code).filter(Boolean)])].map((code) => `<option value="${esc(code)}">${esc(KAS_CODE_LABELS[code] || code)}</option>`).join("")}</datalist>`,
+      )}
+      ${field(
         "Kategori",
         `<input type="text" name="category" id="f-category" list="cashflow-categories" value="${esc(row?.category ?? "")}" placeholder="Contoh: Operasional kantor">
         <datalist id="cashflow-categories">${categories.map((name) => `<option value="${esc(name)}"></option>`).join("")}</datalist>`,
@@ -2030,6 +2040,7 @@ function openCashflowModal(cashflowId = null) {
         date: data.get("date"),
         kind: data.get("kind"),
         project_code: data.get("project_code"),
+        cash_code: data.get("cash_code"),
         category: data.get("category"),
         amount: money(data.get("amount")),
         description: data.get("description"),
@@ -2292,10 +2303,11 @@ async function exportCashflow() {
     sheetTitle: "Cashflow Perusahaan",
     title: `Cashflow Perusahaan — ${cashflowPeriodLabel()}`,
     meta: `PT. Diande Putra Mandiri · Kas perusahaan (non-proyek) · Periode: ${cashflowPeriodLabel()}`,
-    headers: ["Tanggal", "Kode Proyek", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
+    headers: ["Tanggal", "Kode Proyek", "Kode Kas", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
     rows: rows.map((row) => [
       fmtDate(row.date),
       row.project_code || "",
+      row.cash_code || "",
       row.category || "Lainnya",
       row.description || "",
       cashflowKindLabel(row.kind),
@@ -2307,7 +2319,7 @@ async function exportCashflow() {
       ["Total cash out", totals.keluar],
       ["Saldo kas perusahaan", totals.net],
     ],
-    moneyCols: [5],
+    moneyCols: [6],
   });
 }
 
