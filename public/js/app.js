@@ -1354,20 +1354,21 @@ function cashCodesView() {
   };
   /* Debit = uang masuk, kredit = uang keluar. Transaksi proyek hasil sinkron
      (punya cashflow_id) tidak dihitung dua kali karena sudah ada di cashflow. */
-  const flow = (code) => {
-    const key = String(code || "").toLowerCase();
-    const total = { debit: 0, kredit: 0 };
-    for (const row of db.cashflow || []) {
-      if (String(row.cash_code || "").toLowerCase() !== key) continue;
-      if (row.kind === "masuk") total.debit += Number(row.amount) || 0;
-      else total.kredit += Number(row.amount) || 0;
+  const flow = (row) => {
+    const key = String(row.code || "").toLowerCase();
+    const total = { debit: 0, kredit: 0, saldo: 0 };
+    for (const item of db.cashflow || []) {
+      if (String(item.cash_code || "").toLowerCase() !== key) continue;
+      if (item.kind === "masuk") total.debit += Number(item.amount) || 0;
+      else total.kredit += Number(item.amount) || 0;
     }
-    for (const row of db.transactions || []) {
-      if (row.cashflow_id) continue;
-      if (String(row.cash_code || "").toLowerCase() !== key) continue;
-      if (row.kind === "pemasukan") total.debit += Number(row.amount) || 0;
-      else total.kredit += Number(row.amount) || 0;
+    for (const item of db.transactions || []) {
+      if (item.cashflow_id) continue;
+      if (String(item.cash_code || "").toLowerCase() !== key) continue;
+      if (item.kind === "pemasukan") total.debit += Number(item.amount) || 0;
+      else total.kredit += Number(item.amount) || 0;
     }
+    total.saldo = (Number(row.opening_balance) || 0) + total.debit - total.kredit;
     return total;
   };
   const selected = rows.find((row) => row.id === ui.cashCodeSelected) || null;
@@ -1385,12 +1386,12 @@ function cashCodesView() {
   <article class="card">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Cashflow Perusahaan</th><th class="num">Transaksi Proyek</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+        <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Cashflow Perusahaan</th><th class="num">Transaksi Proyek</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead>
         <tbody>
           ${rows.length
             ? rows
                 .map((row) => {
-                  const total = flow(row.code);
+                  const total = flow(row);
                   return `<tr class="clickable${ui.cashCodeSelected === row.id ? " selected" : ""}" data-action="select-cash-code" data-id="${row.id}">
                     <td class="strong">${esc(row.code)}</td>
                     <td>${esc(row.name || "—")}</td>
@@ -1398,10 +1399,11 @@ function cashCodesView() {
                     <td class="num">${count(db.transactions || [], row.code)}</td>
                     <td class="num">${rp(total.debit)}</td>
                     <td class="num">${rp(total.kredit)}</td>
+                    <td class="num">${rp(total.saldo)}</td>
                   </tr>`;
                 })
                 .join("")
-            : `<tr><td colspan="6"><p class="empty">Belum ada kode kas. Tambahkan lewat tombol + Kode Kas.</p></td></tr>`}
+            : `<tr><td colspan="7"><p class="empty">Belum ada kode kas. Tambahkan lewat tombol + Kode Kas.</p></td></tr>`}
         </tbody>
       </table>
     </div>
@@ -1416,6 +1418,7 @@ function openCashCodeModal(cashCodeId = null) {
     <div class="form-grid">
       ${field("Kode kas", textInput("code", row?.code ?? "", "Contoh: KTR", "required maxlength=\"20\""))}
       ${field("Keterangan", textInput("name", row?.name ?? "", "Contoh: Kantor Utama"))}
+      ${field("Saldo awal (Rp)", textInput("opening_balance", row?.opening_balance ?? 0, "0", "inputmode=\"numeric\""))}
     </div>`;
 
   showModal({
@@ -1424,7 +1427,11 @@ function openCashCodeModal(cashCodeId = null) {
     body,
     onSubmit: async (element) => {
       const data = new FormData(element);
-      const payload = { code: data.get("code"), name: data.get("name") };
+      const payload = {
+        code: data.get("code"),
+        name: data.get("name"),
+        opening_balance: data.get("opening_balance"),
+      };
       if (!String(payload.code || "").trim()) throw new Error("Kode kas wajib diisi.");
       if (row) {
         await api(`/cash-codes/${row.id}`, { method: "PUT", body: payload });
