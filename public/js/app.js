@@ -941,13 +941,14 @@ function overviewView() {
     <div class="card-head"><h2>Transaksi Terbaru</h2></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode proyek</th><th>Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th></tr></thead>
         <tbody>
           ${recent.length
             ? recent
                 .map(
                   (t) => `<tr class="clickable" data-action="open-project" data-id="${t.project_id}">
                     <td>${fmtDate(t.date)}</td>
+                    <td>${esc(t.project_code || "—")}</td>
                     <td>${esc(t.project)}</td>
                     <td>${esc(t.category)}</td>
                     <td>${esc(t.description || "—")}</td>
@@ -956,7 +957,7 @@ function overviewView() {
                   </tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="6"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
+            : `<tr><td colspan="7"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
         </tbody>
       </table>
     </div>
@@ -1093,13 +1094,14 @@ function projectView() {
     <div class="card-head"><h2>Transaksi Proyek</h2><span class="legend-more">Klik “Buku kas proyek” untuk melihat seluruh transaksi</span></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th></tr></thead>
         <tbody>
           ${recent.length
             ? recent
                 .map(
                   (t) => `<tr>
                     <td>${fmtDate(t.date)}</td>
+                    <td>${esc(t.project_code || "—")}</td>
                     <td>${esc(t.category)}</td>
                     <td>${esc(t.description || "—")}</td>
                     <td>${t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran"}</td>
@@ -1107,7 +1109,7 @@ function projectView() {
                   </tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="5"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
+            : `<tr><td colspan="6"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
         </tbody>
       </table>
     </div>
