@@ -269,7 +269,7 @@ proyek).
 | **Dashboard Proyek** | Pilih proyek, identitas & status, anggaran vs realisasi, arus kas bulanan, komposisi biaya, rincian per kategori, kelompok arus kas, transaksi proyek |
 | **Buku Kas Proyek** | Buku kas gabungan atau khusus satu proyek, filter proyek/kategori/jenis/periode/pencarian, tambah/ubah/hapus transaksi. Kolomnya sejajar dengan Cashflow Perusahaan: Tanggal, Kode Kas (kosong sampai diisi), Kode Proyek (kode pendek proyek, mis. `BPK` dari `PRO-BPK`), Kategori, Keterangan, Jenis, Nominal, Referensi |
 | **Master Proyek** | CRUD proyek: kode, nama, klien, lokasi, anggaran, periode, status, catatan |
-| **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total |
+| **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total. Kategori bawaan mengikuti COA umum (akun pendapatan & beban, mis. `5402 - Biaya Bahan Bakar & Pelumas`); ekspor Buku Kas COA membaca kode 4 digit di awal nama kategori |
 | **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor. Punya kolom **Kode Kas** (mis. `KTR` = Kantor Utama) di samping kode proyek. |
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
 | **Kode Kas** | Master kode kas perusahaan di grup Perusahaan (di luar modul proyek): kode pendek + keterangan (mis. `KTR` = Kantor Utama), jumlah pemakaian di cashflow perusahaan dan transaksi proyek, CRUD. Kode ikut ditawarkan sebagai saran di form cashflow dan form transaksi |
