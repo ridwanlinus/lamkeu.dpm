@@ -267,7 +267,7 @@ proyek).
 | --- | --- |
 | **Semua Proyek** | KPI proyek/anggaran/realisasi/saldo, peringkat realisasi per proyek, komposisi kategori, tabel kinerja proyek, transaksi terbaru, filter periode, ekspor |
 | **Dashboard Proyek** | Pilih proyek, identitas & status, anggaran vs realisasi, arus kas bulanan, komposisi biaya, rincian per kategori, kelompok arus kas, transaksi proyek |
-| **Buku Kas Proyek** | Buku kas gabungan atau khusus satu proyek, filter proyek/kategori/jenis/periode/pencarian, tambah/ubah/hapus transaksi |
+| **Buku Kas Proyek** | Buku kas gabungan atau khusus satu proyek, filter proyek/kategori/jenis/periode/pencarian, tambah/ubah/hapus transaksi. Kolomnya sejajar dengan Cashflow Perusahaan: Tanggal, Kode Kas (kosong sampai diisi), Kode Proyek (kode pendek proyek, mis. `BPK` dari `PRO-BPK`), Kategori, Keterangan, Jenis, Nominal, Referensi |
 | **Master Proyek** | CRUD proyek: kode, nama, klien, lokasi, anggaran, periode, status, catatan |
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total |
 | **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor. Punya kolom **Kode Kas** (mis. `KTR` = Kantor Utama) di samping kode proyek. |

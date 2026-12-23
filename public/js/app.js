@@ -159,6 +159,14 @@ function inPeriod(date, period) {
 }
 
 const projectById = (id) => db.projects.find((p) => p.id === Number(id)) || null;
+
+/* Kode proyek pendek untuk kolom Kode Proyek buku kas, mis. PRO-BPK -> BPK. */
+function shortProjectCode(project) {
+  if (!project) return "";
+  const ref = String(project.ref_code || "").trim().replace(/^PRO-/i, "").toUpperCase();
+  if (ref) return ref;
+  return String(project.code || "").trim().split(/\s+/)[0].toUpperCase();
+}
 const categoryById = (id) => db.categories.find((c) => c.id === Number(id)) || null;
 
 function projectTotals(projectId, period = "all") {
@@ -317,7 +325,7 @@ function filterTransactions({ projectId = null, categoryId = null, kind = null, 
         color: category?.color || "#2A3565",
         grp: category?.grp || "—",
         project: project?.name || "—",
-        project_code: project?.code || "",
+        project_code: shortProjectCode(project),
       };
     })
     .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
@@ -1117,13 +1125,14 @@ function ledgerRowsHtml() {
   const rows = ledgerRows();
   const scoped = Boolean(ui.ledger.projectId);
   if (!rows.length) {
-    return `<tr><td colspan="${scoped ? 6 : 7}"><p class="empty">Tidak ada transaksi yang cocok dengan filter.</p></td></tr>`;
+    return `<tr><td colspan="8"><p class="empty">Tidak ada transaksi yang cocok dengan filter.</p></td></tr>`;
   }
   return rows
     .map(
       (t) => `<tr class="clickable${ui.ledger.selected === t.id ? " selected" : ""}" data-action="select-transaction" data-id="${t.id}">
         <td>${fmtDate(t.date)}</td>
-        ${scoped ? "" : `<td>${esc(t.project)}</td>`}
+        <td>${esc(t.cash_code || "—")}</td>
+        <td>${esc(t.project_code || "—")}</td>
         <td><i class="dot" style="background:${t.color}"></i> ${esc(t.category)}</td>
         <td>${esc(t.description || "—")}</td>
         <td>${t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran"}</td>
@@ -1181,7 +1190,7 @@ function ledgerView() {
   <article class="card" style="padding-top:10px">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th>${scoped ? "" : "<th>Proyek</th>"}<th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode Kas</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th></tr></thead>
         <tbody id="ledger-body">${ledgerRowsHtml()}</tbody>
       </table>
     </div>
@@ -1833,6 +1842,7 @@ function openTransactionModal(transactionId = null, presetProject = null) {
         ${field("Tanggal", `<input type="date" name="date" id="f-date" value="${trx?.date ?? todayIso()}">`)}
         ${field("Nominal", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="${trx ? num(trx.amount) : ""}" placeholder="0">`)}
       </div>
+      ${field("Kode kas (opsional)", textInput("cash_code", trx?.cash_code ?? "", "Contoh: DPM"))}
       ${field("Keterangan", textInput("description", trx?.description ?? "", "Contoh: Pembelian besi beton 12 mm"))}
       ${field("No. referensi", textInput("ref", trx?.ref ?? "", "Otomatis — CO-001/KODE/XII/2026"))}
     </div>`;
@@ -1851,6 +1861,7 @@ function openTransactionModal(transactionId = null, presetProject = null) {
         date: data.get("date"),
         amount: money(data.get("amount")),
         description: data.get("description"),
+        cash_code: data.get("cash_code"),
         ref: data.get("ref"),
       };
       if (!payload.category_id) throw new Error("Pilih kategori transaksi.");
@@ -2221,13 +2232,13 @@ async function exportLedger() {
     sheetTitle: "Buku Kas Proyek",
     title: project ? `Buku Kas Proyek — ${project.name}` : "Buku Kas Proyek — Semua Proyek",
     meta: `${project ? `${project.code} · ${project.name}` : "Semua proyek"} · Periode: ${ledgerPeriodLabel()}`,
-    headers: ["Tanggal", "Proyek", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
+    headers: ["Tanggal", "Kode Kas", "Kode Proyek", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
     rows: rows.map((t) => [
-      fmtDate(t.date), t.project, t.category, t.description || "",
+      fmtDate(t.date), t.cash_code || "", t.project_code || "", t.category, t.description || "",
       t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran", t.amount, t.ref || "",
     ]),
     summary: [["Total pemasukan", masuk], ["Total pengeluaran", keluar], ["Saldo", masuk - keluar]],
-    moneyCols: [5],
+    moneyCols: [6],
   });
 }
 
