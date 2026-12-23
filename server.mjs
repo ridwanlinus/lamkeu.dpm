@@ -52,6 +52,7 @@ import {
   sessionSecret,
   signupWithGoogle,
   storageInfo,
+  syncCashflowProjects,
   updateAsset,
   updateCashCode,
   updateCashflow,
@@ -432,6 +433,7 @@ async function handleApi(req, res, url) {
   }
 
   if (resource === "cashflow") {
+    if (id === "sync" && method === "POST") return sendJson(res, 200, await syncCashflowProjects(actor));
     if (!id && method === "GET") return sendJson(res, 200, readAll(actor).cashflow);
     if (!id && method === "POST") return sendJson(res, 201, await createCashflow(actor, await readJson(req)));
     if (id && method === "PUT") return sendJson(res, 200, await updateCashflow(actor, id, await readJson(req)));

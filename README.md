@@ -274,6 +274,17 @@ proyek).
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
 | **Kode Kas** | Master kode kas perusahaan di grup Perusahaan (di luar modul proyek): kode pendek + keterangan (mis. `KTR` = Kantor Utama), jumlah pemakaian di cashflow perusahaan dan transaksi proyek, CRUD. Kode ikut ditawarkan sebagai saran di form cashflow dan form transaksi |
 
+**Sinkron cashflow ↔ buku kas proyek**: transaksi cashflow perusahaan yang
+punya kode proyek (mis. `BPK`) otomatis dicatat juga di Buku Kas Proyek proyek
+itu (ditautkan lewat `cashflow_id`). Tambah/ubah/hapus di cashflow ikut mengubah
+transaksi proyek; ubah/hapus transaksi proyek hasil sinkron ikut mengubah/menghapus
+transaksi cashflow asalnya. Kategori bebas cashflow dipetakan ke akun COA
+(mis. BBM → `5402`, Upah/Kasbon → `5201`, ATK/P3K → `6104`, Transportasi/Logistik
+→ `5501`, lainnya → `5508` pengeluaran / `4103` pemasukan). Kode proyek yang
+tidak cocok dengan proyek mana pun (mis. `KTR`) dilewati. Tombol **Sinkron ke
+Proyek** di halaman cashflow menyinkronkan data lama; setara dengan
+`POST /api/cashflow/sync`.
+
 **Ekspor Excel** di setiap layar menghasilkan berkas `.xlsx` asli dengan kop
 PT. Diande Putra Mandiri, judul laporan, tabel berwarna, filter otomatis,
 angka rupiah, dan ringkasan total — formatnya sama dengan ekspor aplikasi
@@ -296,6 +307,7 @@ POST   /api/transactions        buat transaksi proyek
 PUT    /api/transactions/:id    ubah transaksi proyek
 DELETE /api/transactions/:id    hapus transaksi proyek
 GET    /api/cashflow            transaksi cashflow perusahaan
+POST   /api/cashflow/sync       sinkronkan cashflow berkode proyek ke buku kas proyek
 POST   /api/cashflow            buat transaksi cashflow (kind: masuk/keluar)
 PUT    /api/cashflow/:id        ubah transaksi cashflow
 DELETE /api/cashflow/:id        hapus transaksi cashflow

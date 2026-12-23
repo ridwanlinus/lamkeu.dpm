@@ -1669,6 +1669,7 @@ function cashflowView() {
       <p>Cash in dan cash out internal PT. Diande Putra Mandiri — terpisah dari kas proyek</p>
     </div>
     <div class="head-actions">
+      <button class="btn" data-action="cashflow-sync" title="Sinkronkan transaksi cashflow berkode proyek ke Buku Kas Proyek">Sinkron ke Proyek</button>
       <button class="btn" data-action="export-cashflow">Ekspor Excel</button>
       <button class="btn primary" data-action="new-cashflow">+ Transaksi</button>
     </div>
@@ -2756,6 +2757,17 @@ async function handleAction(action, element) {
         ui.cashflow.selected = null;
         await reload();
         toast("Transaksi cashflow dihapus.");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return undefined;
+    }
+
+    case "cashflow-sync": {
+      try {
+        const res = await api("/cashflow/sync", { method: "POST" });
+        await reload();
+        toast(`Sinkron selesai: ${res.synced} cashflow tertaut, ${res.skipped} dilewati, total ${res.transactions} transaksi proyek.`);
       } catch (err) {
         toast(err.message, "error");
       }
