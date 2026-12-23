@@ -941,7 +941,7 @@ function overviewView() {
     <div class="card-head"><h2>Transaksi Terbaru</h2></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kode proyek</th><th>Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode proyek</th><th>Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th class="num">Aksi</th></tr></thead>
         <tbody>
           ${recent.length
             ? recent
@@ -954,10 +954,11 @@ function overviewView() {
                     <td>${esc(t.description || "—")}</td>
                     <td>${t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran"}</td>
                     <td class="num amount ${t.kind === "pemasukan" ? "pos" : "neg"}">${rp(t.kind === "pemasukan" ? t.amount : -t.amount)}</td>
+                    <td class="num"><button type="button" class="btn small" data-action="edit-transaction" data-id="${t.id}" title="Ubah transaksi">Ubah</button></td>
                   </tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="7"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
+            : `<tr><td colspan="8"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
         </tbody>
       </table>
     </div>
@@ -1094,7 +1095,7 @@ function projectView() {
     <div class="card-head"><h2>Transaksi Proyek</h2><span class="legend-more">Klik “Buku kas proyek” untuk melihat seluruh transaksi</span></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kode proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th class="num">Aksi</th></tr></thead>
         <tbody>
           ${recent.length
             ? recent
@@ -1106,10 +1107,11 @@ function projectView() {
                     <td>${esc(t.description || "—")}</td>
                     <td>${t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran"}</td>
                     <td class="num amount ${t.kind === "pemasukan" ? "pos" : "neg"}">${rp(t.kind === "pemasukan" ? t.amount : -t.amount)}</td>
+                    <td class="num"><button type="button" class="btn small" data-action="edit-transaction" data-id="${t.id}" title="Ubah transaksi">Ubah</button></td>
                   </tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="6"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
+            : `<tr><td colspan="7"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
         </tbody>
       </table>
     </div>
@@ -1147,7 +1149,7 @@ function ledgerRowsHtml() {
   const rows = ledgerRows();
   const scoped = Boolean(ui.ledger.projectId);
   if (!rows.length) {
-    return `<tr><td colspan="8"><p class="empty">Tidak ada transaksi yang cocok dengan filter.</p></td></tr>`;
+    return `<tr><td colspan="9"><p class="empty">Tidak ada transaksi yang cocok dengan filter.</p></td></tr>`;
   }
   return rows
     .map(
@@ -1160,6 +1162,7 @@ function ledgerRowsHtml() {
         <td>${t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran"}</td>
         <td class="num amount ${t.kind === "pemasukan" ? "pos" : "neg"}">${rp(t.kind === "pemasukan" ? t.amount : -t.amount)}</td>
         <td>${esc(t.ref || "—")}</td>
+        <td class="num"><button type="button" class="btn small" data-action="edit-transaction" data-id="${t.id}" title="Ubah transaksi">Ubah</button></td>
       </tr>`,
     )
     .join("");
@@ -1212,7 +1215,7 @@ function ledgerView() {
   <article class="card" style="padding-top:10px">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kode Kas</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode Kas</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
         <tbody id="ledger-body">${ledgerRowsHtml()}</tbody>
       </table>
     </div>
@@ -2896,6 +2899,10 @@ async function handleAction(action, element) {
 
     case "new-transaction":
       return openTransactionModal(null, ui.view === "ledger" ? ui.ledger.projectId : ui.projectId);
+
+    case "edit-transaction":
+      if (!id) return undefined;
+      return openTransactionModal(id);
 
     case "select-transaction":
       ui.ledger.selected = id;
