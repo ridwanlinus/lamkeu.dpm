@@ -462,8 +462,8 @@ function cashflowRowsHtml() {
     .map(
       (row) => `<tr class="clickable${ui.cashflow.selected === row.id ? " selected" : ""}" data-action="select-cashflow" data-id="${row.id}">
         <td>${fmtDate(row.date)}</td>
-        <td>${esc(row.project_code || "KTR")}</td>
         <td${row.cash_code ? ` title="${esc(kasCodeTitle(row.cash_code))}"` : ""}>${esc(row.cash_code || "—")}</td>
+        <td>${esc(row.project_code || "KTR")}</td>
         <td>${esc(row.category || "Lainnya")}</td>
         <td>${esc(row.description || "—")}</td>
         <td><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
@@ -1606,7 +1606,7 @@ function cashflowView() {
   <article class="card" style="padding-top:10px">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kode Proyek</th><th>Kode Kas</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode Kas</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
         <tbody id="cashflow-body">${cashflowRowsHtml()}</tbody>
       </table>
     </div>
@@ -2011,14 +2011,14 @@ function openCashflowModal(cashflowId = null) {
         </select>`)}
       </div>
       ${field(
-        "Kode proyek (opsional)",
-        `<input type="text" name="project_code" id="f-project_code" list="cashflow-projects" value="${esc(row?.project_code ?? "")}" placeholder="BPK untuk proyek, KTR untuk kantor">
-        <datalist id="cashflow-projects">${[...new Set([...(db.projects || []).map((item) => String(item.ref_code || "").replace(/^PRO-/i, "").toUpperCase()).filter(Boolean), "KTR"])].map((code) => `<option value="${esc(code)}"></option>`).join("")}</datalist>`,
-      )}
-      ${field(
         "Kode kas (opsional)",
         `<input type="text" name="cash_code" id="f-cash_code" list="cashflow-cash-codes" value="${esc(row?.cash_code ?? "")}" placeholder="KTR untuk Kantor Utama">
         <datalist id="cashflow-cash-codes">${[...new Set([...Object.keys(KAS_CODE_LABELS), ...(db.cashflow || []).map((item) => item.cash_code).filter(Boolean)])].map((code) => `<option value="${esc(code)}">${esc(KAS_CODE_LABELS[code] || code)}</option>`).join("")}</datalist>`,
+      )}
+      ${field(
+        "Kode proyek (opsional)",
+        `<input type="text" name="project_code" id="f-project_code" list="cashflow-projects" value="${esc(row?.project_code ?? "")}" placeholder="BPK untuk proyek, KTR untuk kantor">
+        <datalist id="cashflow-projects">${[...new Set([...(db.projects || []).map((item) => String(item.ref_code || "").replace(/^PRO-/i, "").toUpperCase()).filter(Boolean), "KTR"])].map((code) => `<option value="${esc(code)}"></option>`).join("")}</datalist>`,
       )}
       ${field(
         "Kategori",
@@ -2303,11 +2303,11 @@ async function exportCashflow() {
     sheetTitle: "Cashflow Perusahaan",
     title: `Cashflow Perusahaan — ${cashflowPeriodLabel()}`,
     meta: `PT. Diande Putra Mandiri · Kas perusahaan (non-proyek) · Periode: ${cashflowPeriodLabel()}`,
-    headers: ["Tanggal", "Kode Proyek", "Kode Kas", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
+    headers: ["Tanggal", "Kode Kas", "Kode Proyek", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
     rows: rows.map((row) => [
       fmtDate(row.date),
-      row.project_code || "",
       row.cash_code || "",
+      row.project_code || "",
       row.category || "Lainnya",
       row.description || "",
       cashflowKindLabel(row.kind),
