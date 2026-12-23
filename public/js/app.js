@@ -92,14 +92,18 @@ let db = { projects: [], categories: [], transactions: [], cashflow: [], assets:
 let me = null;
 const state = { users: [] };
 
+/* Admin proyek hanya membuka modul proyek yang diawasi. */
+const isProjectAdmin = () => me?.role === "project";
+const PROJECT_ADMIN_VIEWS = new Set(["overview", "project", "ledger"]);
+
 const ui = {
   view: "overview",
   period: "all",
   projectId: null,
-  ledger: { projectId: null, categoryId: "", kind: "", period: "all", search: "", selected: null },
+  ledger: { projectId: null, categoryId: "", kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null },
   projectSelected: null,
   categorySelected: null,
-  cashflow: { kind: "", period: "all", search: "", selected: null, chart: 0 },
+  cashflow: { kind: "", projectCode: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, chart: 0 },
   assets: { category: "", status: "", search: "", selected: null },
 };
 
@@ -288,13 +292,15 @@ function monthlySeries(projectId = null, period = "all", start = null, end = nul
   return out;
 }
 
-function filterTransactions({ projectId = null, categoryId = null, kind = null, period = "all", search = "", limit = null } = {}) {
+function filterTransactions({ projectId = null, categoryId = null, kind = null, period = "all", dateFrom = "", dateTo = "", search = "", limit = null } = {}) {
   const needle = String(search || "").trim().toLowerCase();
   let rows = db.transactions.filter((t) => {
     if (projectId && t.project_id !== Number(projectId)) return false;
     if (categoryId && t.category_id !== Number(categoryId)) return false;
     if (kind && t.kind !== kind) return false;
     if (!inPeriod(t.date, period)) return false;
+    if (dateFrom && String(t.date || "") < dateFrom) return false;
+    if (dateTo && String(t.date || "") > dateTo) return false;
     if (!needle) return true;
     const category = categoryById(t.category_id);
     const project = projectById(t.project_id);
@@ -334,17 +340,55 @@ const CASHFLOW_CATEGORIES = [
 
 const cashflowKindLabel = (kind) => (kind === "masuk" ? "Cash In" : "Cash Out");
 
+const cashflowProjectCode = (row) => String(row?.project_code || "KTR").trim().toUpperCase() || "KTR";
+
+function cashflowProjectCodes() {
+  const codes = new Set((db.cashflow || []).map(cashflowProjectCode));
+  return [...codes].sort((a, b) => a.localeCompare(b, "id"));
+}
+
+function cashflowHasCustomRange() {
+  return Boolean(ui.cashflow.dateFrom || ui.cashflow.dateTo);
+}
+
+function cashflowPeriodLabel() {
+  const { dateFrom, dateTo } = ui.cashflow;
+  if (dateFrom && dateTo) return `${fmtDate(dateFrom)} – ${fmtDate(dateTo)}`;
+  if (dateFrom) return `Sejak ${fmtDate(dateFrom)}`;
+  if (dateTo) return `Sampai ${fmtDate(dateTo)}`;
+  return periodLabel(ui.cashflow.period);
+}
+
+function cashflowFilterPeriod() {
+  return cashflowHasCustomRange() ? "all" : ui.cashflow.period;
+}
+
+function cashflowInRange(date) {
+  const value = String(date || "");
+  if (ui.cashflow.dateFrom && value < ui.cashflow.dateFrom) return false;
+  if (ui.cashflow.dateTo && value > ui.cashflow.dateTo) return false;
+  return true;
+}
+
 function cashflowRows() {
   const needle = String(ui.cashflow.search || "").trim().toLowerCase();
   return [...(db.cashflow || [])]
     .filter((row) => {
       if (ui.cashflow.kind && row.kind !== ui.cashflow.kind) return false;
-      if (!inPeriod(row.date, ui.cashflow.period)) return false;
+      if (ui.cashflow.projectCode && cashflowProjectCode(row) !== ui.cashflow.projectCode) return false;
+      if (!inPeriod(row.date, cashflowFilterPeriod())) return false;
+      if (!cashflowInRange(row.date)) return false;
       if (!needle) return true;
-      return [row.category, row.description, row.ref]
+      return [row.category, row.project_code, row.description, row.ref]
         .some((value) => String(value || "").toLowerCase().includes(needle));
     })
-    .sort((a, b) => (a.date === b.date ? b.id - a.id : a.date < b.date ? 1 : -1));
+    .sort((a, b) =>
+      a.date === b.date
+        ? Number(b.order ?? b.id) - Number(a.order ?? a.id)
+        : a.date < b.date
+          ? 1
+          : -1,
+    );
 }
 
 function cashflowTotals(period = "all") {
@@ -355,6 +399,7 @@ function cashflowTotals(period = "all") {
   let last = null;
   for (const row of db.cashflow || []) {
     if (!inPeriod(row.date, period)) continue;
+    if (!cashflowInRange(row.date)) continue;
     count += 1;
     if (row.kind === "masuk") masuk += row.amount;
     else keluar += row.amount;
@@ -368,6 +413,7 @@ function cashflowMonthly(period = "all") {
   const data = new Map();
   for (const row of db.cashflow || []) {
     if (!inPeriod(row.date, period)) continue;
+    if (!cashflowInRange(row.date)) continue;
     const month = String(row.date || "").slice(0, 7);
     if (!month) continue;
     const entry = data.get(month) || { month, masuk: 0, keluar: 0 };
@@ -391,6 +437,7 @@ function cashflowCategoryBreakdown(kind, period = "all") {
   for (const row of db.cashflow || []) {
     if (row.kind !== kind) continue;
     if (!inPeriod(row.date, period)) continue;
+    if (!cashflowInRange(row.date)) continue;
     const name = row.category || "Lainnya";
     const entry = groups.get(name) || { name, value: 0, n: 0 };
     entry.value += row.amount;
@@ -405,17 +452,19 @@ function cashflowCategoryBreakdown(kind, period = "all") {
 function cashflowRowsHtml() {
   const rows = cashflowRows();
   if (!rows.length) {
-    return `<tr><td colspan="6"><p class="empty">Belum ada transaksi cashflow yang cocok. Catat cash in atau cash out lewat tombol + Transaksi.</p></td></tr>`;
+    return `<tr><td colspan="8"><p class="empty">Belum ada transaksi cashflow yang cocok. Catat cash in atau cash out lewat tombol + Transaksi.</p></td></tr>`;
   }
   return rows
     .map(
       (row) => `<tr class="clickable${ui.cashflow.selected === row.id ? " selected" : ""}" data-action="select-cashflow" data-id="${row.id}">
         <td>${fmtDate(row.date)}</td>
+        <td>${esc(row.project_code || "KTR")}</td>
         <td>${esc(row.category || "Lainnya")}</td>
         <td>${esc(row.description || "—")}</td>
         <td><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
         <td class="num amount ${row.kind === "masuk" ? "pos" : "neg"}">${rp(row.kind === "masuk" ? row.amount : -row.amount)}</td>
         <td>${esc(row.ref || "—")}</td>
+        <td class="num"><button type="button" class="btn small" data-action="cashflow-edit" data-id="${row.id}" title="Ubah transaksi cashflow">Ubah</button></td>
       </tr>`,
     )
     .join("");
@@ -425,7 +474,7 @@ function cashflowSummaryText() {
   const rows = cashflowRows();
   const masuk = rows.filter((row) => row.kind === "masuk").reduce((sum, row) => sum + row.amount, 0);
   const keluar = rows.filter((row) => row.kind === "keluar").reduce((sum, row) => sum + row.amount, 0);
-  return `${rows.length} transaksi · Cash in ${rp(masuk)} · Cash out ${rp(keluar)} · Saldo ${rp(masuk - keluar)} (${periodLabel(ui.cashflow.period)})`;
+  return `${rows.length} transaksi · Cash in ${rp(masuk)} · Cash out ${rp(keluar)} · Saldo ${rp(masuk - keluar)} (${cashflowPeriodLabel()})`;
 }
 
 /* ----------------------------------------------------------- aset perusahaan */
@@ -459,11 +508,12 @@ function assetAge(row) {
 /** Garis lurus: penyusutan per bulan = nilai perolehan ÷ umur ekonomis (bulan). */
 function assetValues(row) {
   const cost = Number(row?.cost) || 0;
+  const quantity = Math.max(1, Math.trunc(Number(row?.quantity)) || 1);
   const life = Number(row?.life_months) || 0;
   const age = assetAge(row);
   const monthly = life > 0 ? cost / life : 0;
   const accumulated = Math.min(cost, monthly * age);
-  return { cost, life, age, monthly, accumulated, book: cost - accumulated };
+  return { cost, quantity, life, age, monthly, accumulated, book: cost - accumulated };
 }
 
 function assetRows() {
@@ -491,17 +541,18 @@ function assetTotals(rows = db.assets || []) {
       sum.accumulated += values.accumulated;
       sum.book += values.book;
       sum.monthly += values.monthly;
+      sum.units += values.quantity;
       if ((row.status || "Aktif") === "Aktif") sum.active += 1;
       return sum;
     },
-    { cost: 0, accumulated: 0, book: 0, monthly: 0, active: 0 },
+    { cost: 0, accumulated: 0, book: 0, monthly: 0, active: 0, units: 0 },
   );
 }
 
 function assetRowsHtml() {
   const rows = assetRows();
   if (!rows.length) {
-    return `<tr><td colspan="9"><p class="empty">Belum ada aset yang cocok. Catat aset perusahaan lewat tombol + Aset.</p></td></tr>`;
+    return `<tr><td colspan="10"><p class="empty">Belum ada aset yang cocok. Catat aset perusahaan lewat tombol + Aset.</p></td></tr>`;
   }
   return rows
     .map((row) => {
@@ -509,6 +560,7 @@ function assetRowsHtml() {
       return `<tr class="clickable${ui.assets.selected === row.id ? " selected" : ""}" data-action="select-asset" data-id="${row.id}">
         <td>${esc(row.code || "—")}</td>
         <td class="strong">${esc(row.name)}</td>
+        <td class="num">${values.quantity}</td>
         <td>${esc(row.category || "Lainnya")}</td>
         <td>${fmtDate(row.acquired_date)}</td>
         <td class="num">${rp(values.cost)}</td>
@@ -524,7 +576,7 @@ function assetRowsHtml() {
 function assetSummaryText() {
   const rows = assetRows();
   const totals = assetTotals(rows);
-  return `${rows.length} aset · Perolehan ${rp(totals.cost)} · Penyusutan ${rp(totals.accumulated)} · Nilai buku ${rp(totals.book)}`;
+  return `${rows.length} aset · ${totals.units} unit · Perolehan ${rp(totals.cost)} · Penyusutan ${rp(totals.accumulated)} · Nilai buku ${rp(totals.book)}`;
 }
 
 function renderAssetsRows() {
@@ -551,7 +603,7 @@ function assetsView() {
   </header>
 
   <section class="kpis">
-    ${kpi("Aset aktif", totals.active, `${(db.assets || []).length} aset tercatat`)}
+    ${kpi("Aset aktif", totals.active, `${totals.units} unit dari ${(db.assets || []).length} catatan aset`)}
     ${kpi("Nilai perolehan", rp(totals.cost), "Harga beli seluruh aset")}
     ${kpi("Akumulasi penyusutan", rp(totals.accumulated), depreciable)}
     ${kpi("Nilai buku", rp(totals.book), "Nilai perolehan − penyusutan")}
@@ -575,7 +627,7 @@ function assetsView() {
   <article class="card" style="padding-top:10px">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Kode</th><th>Aset</th><th>Kategori</th><th>Perolehan</th><th class="num">Nilai perolehan</th><th class="num">Umur</th><th class="num">Susut/bulan</th><th class="num">Nilai buku</th><th>Status</th></tr></thead>
+        <thead><tr><th>Kode</th><th>Aset</th><th class="num">Qty</th><th>Kategori</th><th>Perolehan</th><th class="num">Nilai perolehan</th><th class="num">Umur</th><th class="num">Susut/bulan</th><th class="num">Nilai buku</th><th>Status</th></tr></thead>
         <tbody id="asset-body">${assetRowsHtml()}</tbody>
       </table>
     </div>
@@ -795,7 +847,7 @@ function overviewView() {
     <div class="head-actions">
       <select data-action="period" aria-label="Periode laporan">${periodOptions(period)}</select>
       <button class="btn" data-action="export-overview">Ekspor Excel</button>
-      <button class="btn primary" data-action="new-project">+ Proyek</button>
+      ${isProjectAdmin() ? "" : `<button class="btn primary" data-action="new-project">+ Proyek</button>`}
     </div>
   </header>
 
@@ -926,7 +978,7 @@ function projectView() {
     <div class="banner-side">
       <span>Anggaran proyek</span>
       <strong>${budget ? rp(budget) : "Belum diatur"}</strong>
-      <button class="btn small" data-action="edit-project" data-id="${project.id}">${budget ? "Ubah proyek" : "Atur anggaran"}</button>
+      ${isProjectAdmin() ? "" : `<button class="btn small" data-action="edit-project" data-id="${project.id}">${budget ? "Ubah proyek" : "Atur anggaran"}</button>`}
     </div>
   </article>
 
@@ -1031,12 +1083,27 @@ function projectView() {
 
 /* ------------------------------------------------------------------ buku kas */
 
+function ledgerHasCustomRange() {
+  return Boolean(ui.ledger.dateFrom || ui.ledger.dateTo);
+}
+
+function ledgerPeriodLabel() {
+  const { dateFrom, dateTo } = ui.ledger;
+  if (dateFrom && dateTo) return `${fmtDate(dateFrom)} – ${fmtDate(dateTo)}`;
+  if (dateFrom) return `Sejak ${fmtDate(dateFrom)}`;
+  if (dateTo) return `Sampai ${fmtDate(dateTo)}`;
+  return periodLabel(ui.ledger.period);
+}
+
 function ledgerRows() {
+  const custom = ledgerHasCustomRange();
   return filterTransactions({
     projectId: ui.ledger.projectId,
     categoryId: ui.ledger.categoryId,
     kind: ui.ledger.kind,
-    period: ui.ledger.period,
+    period: custom ? "all" : ui.ledger.period,
+    dateFrom: ui.ledger.dateFrom,
+    dateTo: ui.ledger.dateTo,
     search: ui.ledger.search,
   });
 }
@@ -1066,7 +1133,7 @@ function ledgerSummaryHtml() {
   const rows = ledgerRows();
   const masuk = rows.filter((t) => t.kind === "pemasukan").reduce((sum, t) => sum + t.amount, 0);
   const keluar = rows.filter((t) => t.kind === "pengeluaran").reduce((sum, t) => sum + t.amount, 0);
-  return `${rows.length} transaksi · Pengeluaran ${rp(keluar)} · Pemasukan ${rp(masuk)} · Saldo ${rp(masuk - keluar)} (${periodLabel(ui.ledger.period)})`;
+  return `${rows.length} transaksi · Pengeluaran ${rp(keluar)} · Pemasukan ${rp(masuk)} · Saldo ${rp(masuk - keluar)} (${ledgerPeriodLabel()})`;
 }
 
 function ledgerView() {
@@ -1080,6 +1147,7 @@ function ledgerView() {
     </div>
     <div class="head-actions">
       ${scoped ? `<button class="btn" data-action="ledger-scope-clear">← Semua proyek</button>` : ""}
+      <button class="btn" data-action="export-ledger-coa">Ekspor Buku Kas (COA)</button>
       <button class="btn" data-action="export-ledger">Ekspor Excel</button>
       <button class="btn primary" data-action="new-transaction">+ Transaksi</button>
     </div>
@@ -1098,6 +1166,8 @@ function ledgerView() {
         <option value="pemasukan"${ui.ledger.kind === "pemasukan" ? " selected" : ""}>Pemasukan</option>
       </select>
       <select data-action="ledger-period" aria-label="Filter periode">${periodOptions(ui.ledger.period)}</select>
+      <label class="date-field"><span>Dari</span><input type="date" data-action="ledger-date-from" aria-label="Dari tanggal" value="${esc(ui.ledger.dateFrom)}"></label>
+      <label class="date-field"><span>Sampai</span><input type="date" data-action="ledger-date-to" aria-label="Sampai tanggal" value="${esc(ui.ledger.dateTo)}"></label>
       <input class="search" id="ledger-search" type="search" placeholder="Cari keterangan, kategori, atau referensi…" value="${esc(ui.ledger.search)}">
       <button class="btn" data-action="ledger-reset">Reset</button>
     </div>
@@ -1116,7 +1186,7 @@ function ledgerView() {
     <span class="summary" id="ledger-summary">${ledgerSummaryHtml()}</span>
     <div class="actions">
       <button class="btn" data-action="edit-selected">Ubah</button>
-      <button class="btn danger" data-action="delete-selected">Hapus</button>
+      ${isProjectAdmin() ? "" : `<button class="btn danger" data-action="delete-selected">Hapus</button>`}
     </div>
   </div>`;
 }
@@ -1132,9 +1202,11 @@ function projectsView() {
     <div><h1>Master Proyek</h1><p>Daftar proyek DPM beserta anggaran dan serapannya</p></div>
     <div class="head-actions">
       <button class="btn" data-action="open-project" data-id="${ui.projectSelected ?? ""}">Buka dashboard</button>
-      <button class="btn" data-action="edit-project" data-id="${ui.projectSelected ?? ""}">Ubah</button>
-      <button class="btn danger" data-action="delete-project" data-id="${ui.projectSelected ?? ""}">Hapus</button>
-      <button class="btn primary" data-action="new-project">+ Proyek</button>
+      ${isProjectAdmin()
+        ? ""
+        : `<button class="btn" data-action="edit-project" data-id="${ui.projectSelected ?? ""}">Ubah</button>
+           <button class="btn danger" data-action="delete-project" data-id="${ui.projectSelected ?? ""}">Hapus</button>
+           <button class="btn primary" data-action="new-project">+ Proyek</button>`}
     </div>
   </header>
 
@@ -1297,9 +1369,11 @@ function applyAccount(account) {
     document.getElementById("user-role").textContent =
       me.role === "owner"
         ? "Pemilik akun"
-        : me.unlimited
-          ? "Pengguna · proyek tanpa batas"
-          : `Pengguna · maks ${me.maxProjects} proyek`;
+        : me.role === "project"
+          ? `Admin proyek · ${me.projectCode || "—"}`
+          : me.unlimited
+            ? "Pengguna · proyek tanpa batas"
+            : `Pengguna · maks ${me.maxProjects} proyek`;
   }
 
 }
@@ -1326,8 +1400,8 @@ function companyDetails() {
       <div><span>Perusahaan</span><strong>${esc(company)}</strong></div>
       <div><span>Username</span><strong>${esc(me?.username || "—")}</strong></div>
       ${me?.email ? `<div><span>Email</span><strong>${esc(me.email)}</strong></div>` : ""}
-      <div><span>Peran</span><strong>${me?.role === "owner" ? "Pemilik akun" : "Pengguna"}</strong></div>
-      <div><span>Proyek</span><strong>${me?.projectsUsed ?? 0}${unlimited ? " · tanpa batas" : ` dari ${me?.maxProjects ?? 0}`}</strong></div>
+      <div><span>Peran</span><strong>${me?.role === "owner" ? "Pemilik akun" : me?.role === "project" ? "Admin proyek" : "Pengguna"}</strong></div>
+      <div><span>Proyek</span><strong>${me?.role === "project" ? esc(`${me?.projectCode || ""} · ${me?.projectName || ""}`) : `${me?.projectsUsed ?? 0}${unlimited ? " · tanpa batas" : ` dari ${me?.maxProjects ?? 0}`}`}</strong></div>
       <div><span>Batas proyek</span><strong>${unlimited ? "Tanpa batas" : `${me?.maxProjects ?? 0} proyek`}</strong></div>
       <div><span>Akun dibuat</span><strong>${created}</strong></div>
     </div>
@@ -1360,7 +1434,7 @@ function usersView() {
                   return `<tr>
                   <td class="strong">${esc(u.username)}${u.google ? ` <span class="chip gray">Google</span>` : ""}</td>
                   <td>${esc(u.name || "—")}</td>
-                  <td><span class="role-chip ${u.role === "owner" ? "owner" : "member"}">${u.role === "owner" ? "Pemilik" : "Pengguna"}</span></td>
+                  <td><span class="role-chip ${u.role === "owner" ? "owner" : "member"}">${u.role === "owner" ? "Pemilik" : u.role === "project" ? `Admin proyek${u.projectCode ? ` · ${esc(u.projectCode)}` : ""}` : "Pengguna"}</span></td>
                   <td><span class="status-chip ${pending ? "pending" : "active"}">${pending ? "Menunggu" : "Aktif"}</span></td>
                   <td class="num">${u.projects}</td>
                   <td class="num">${u.role === "owner" || !u.maxProjects ? "Tanpa batas" : `${u.maxProjects}`}</td>
@@ -1385,9 +1459,19 @@ function usersView() {
     : ""}`;
 }
 
-function openUserModal(userId = null) {
+async function openUserModal(userId = null) {
   const user = userId ? state.users.find((u) => u.id === Number(userId)) : null;
   const isNew = !user;
+  const projects = await api("/projects").catch(() => []);
+  const currentRole = user?.role === "project" ? "project" : "member";
+  const projectChoices = projects.length
+    ? projects
+        .map(
+          (p) =>
+            `<option value="${p.id}"${Number(user?.projectId) === p.id ? " selected" : ""}>${esc(p.code)} · ${esc(p.name)}</option>`,
+        )
+        .join("")
+    : `<option value="">Belum ada proyek</option>`;
   const body = `
     <div class="form-grid">
       ${field(
@@ -1398,6 +1482,18 @@ function openUserModal(userId = null) {
       )}
       ${field("Nama tampilan", textInput("name", user?.name ?? "", "Contoh: PT. Contoh Jaya"))}
       ${field(
+        "Peran",
+        `<select name="role" id="f-role"${user?.role === "owner" ? " disabled" : ""}>
+          ${user?.role === "owner" ? `<option value="owner" selected>Pemilik akun</option>` : ""}
+          <option value="member"${currentRole === "member" ? " selected" : ""}>Pengguna — data miliknya sendiri</option>
+          <option value="project"${currentRole === "project" ? " selected" : ""}>Admin proyek — hanya tambah/ubah transaksi</option>
+        </select>`,
+      )}
+      <div id="f-project-wrap"${currentRole === "project" ? "" : " hidden"}>${field(
+        "Proyek yang diawasi",
+        `<select name="projectId" id="f-projectId">${projectChoices}</select>`,
+      )}</div>
+      ${field(
         isNew ? "Password" : "Password baru",
         `<input type="password" name="password" id="f-password" autocomplete="new-password" placeholder="${isNew ? "min. 6 karakter" : "biarkan kosong bila tetap"}">`,
       )}
@@ -1406,21 +1502,21 @@ function openUserModal(userId = null) {
         `<input type="number" name="maxProjects" id="f-max" min="0" step="1" value="${user ? Number(user.maxProjects) || 0 : 5}">`,
       )}
     </div>
-    <p class="modal-text">Batas proyek hanya membatasi jumlah proyek baru yang bisa dibuat akun ini; proyek yang sudah ada tidak berubah.</p>`;
+    <p class="modal-text">Admin proyek melihat seluruh modul proyek yang diawasi, tetapi hanya bisa menambah atau mengubah transaksi — tanpa hapus transaksi, ubah proyek, kategori, cashflow, atau aset. Batas proyek tidak berlaku untuk admin proyek.</p>`;
 
-  showModal({
+  const form = showModal({
     title: isNew ? "Pengguna baru" : `Ubah pengguna ${user.username}`,
     subtitle: isNew
-      ? "Akun buatan pemilik langsung aktif dan hanya melihat proyek serta cashflow miliknya sendiri."
+      ? "Akun buatan pemilik langsung aktif. Pilih peran sesuai pekerjaannya."
       : "",
     submit: isNew ? "Buat pengguna" : "Simpan",
     body,
     onSubmit: async (element) => {
       const data = new FormData(element);
-      const payload = {
-        name: data.get("name"),
-        maxProjects: Number(data.get("maxProjects")) || 0,
-      };
+      const role = data.get("role") === "project" ? "project" : "member";
+      const payload = { name: data.get("name"), role };
+      if (role === "project") payload.projectId = Number(data.get("projectId"));
+      else payload.maxProjects = Number(data.get("maxProjects")) || 0;
       if (String(data.get("password") || "")) payload.password = data.get("password");
 
       if (isNew) {
@@ -1436,12 +1532,18 @@ function openUserModal(userId = null) {
       toast(isNew ? "Pengguna baru dibuat." : "Pengguna diperbarui.");
     },
   });
+
+  const roleSelect = form.querySelector("#f-role");
+  roleSelect?.addEventListener("change", () => {
+    const wrap = form.querySelector("#f-project-wrap");
+    if (wrap) wrap.hidden = roleSelect.value !== "project";
+  });
 }
 
 /* ------------------------------------------------------- cashflow perusahaan */
 
 function cashflowView() {
-  const period = ui.cashflow.period;
+  const period = cashflowFilterPeriod();
   const totals = cashflowTotals(period);
   const months = cashflowMonthly(period);
   const outflow = cashflowCategoryBreakdown("keluar", period);
@@ -1461,7 +1563,7 @@ function cashflowView() {
   </header>
 
   <section class="kpis">
-    ${kpi("Total cash in", rp(totals.masuk), `${periodLabel(period)} · ${totals.count} transaksi`)}
+    ${kpi("Total cash in", rp(totals.masuk), `${cashflowPeriodLabel()} · ${totals.count} transaksi`)}
     ${kpi("Total cash out", rp(totals.keluar), totals.masuk ? `${outflowShare} dari cash in` : "Belum ada cash in pada periode ini")}
     ${kpi("Saldo kas perusahaan", rp(totals.net), "Cash in − cash out", totals.net < 0 ? "neg" : "pos")}
     ${kpi("Transaksi tercatat", totals.count, totals.last_date ? `Terakhir ${fmtDate(totals.last_date)}` : "Belum ada transaksi", totals.count ? "" : "muted")}
@@ -1484,7 +1586,13 @@ function cashflowView() {
         <option value="masuk"${ui.cashflow.kind === "masuk" ? " selected" : ""}>Cash In</option>
         <option value="keluar"${ui.cashflow.kind === "keluar" ? " selected" : ""}>Cash Out</option>
       </select>
-      <select data-action="cashflow-period" aria-label="Filter periode cashflow">${periodOptions(period)}</select>
+      <select data-action="cashflow-project" aria-label="Filter kode proyek cashflow">
+        <option value="">Semua kode proyek</option>
+        ${cashflowProjectCodes().map((code) => `<option value="${esc(code)}"${ui.cashflow.projectCode === code ? " selected" : ""}>${esc(code)}</option>`).join("")}
+      </select>
+      <select data-action="cashflow-period" aria-label="Filter periode cashflow">${periodOptions(ui.cashflow.period)}</select>
+      <label class="date-field"><span>Dari</span><input type="date" data-action="cashflow-date-from" aria-label="Dari tanggal" value="${esc(ui.cashflow.dateFrom)}"></label>
+      <label class="date-field"><span>Sampai</span><input type="date" data-action="cashflow-date-to" aria-label="Sampai tanggal" value="${esc(ui.cashflow.dateTo)}"></label>
       <input class="search" id="cashflow-search" type="search" placeholder="Cari kategori, keterangan, atau referensi…" value="${esc(ui.cashflow.search)}">
       <button class="btn" data-action="cashflow-reset">Reset</button>
     </div>
@@ -1493,7 +1601,7 @@ function cashflowView() {
   <article class="card" style="padding-top:10px">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
         <tbody id="cashflow-body">${cashflowRowsHtml()}</tbody>
       </table>
     </div>
@@ -1693,13 +1801,23 @@ function openTransactionModal(transactionId = null, presetProject = null) {
     return;
   }
   const trx = transactionId ? db.transactions.find((t) => t.id === Number(transactionId)) : null;
-  const projectId = trx?.project_id ?? presetProject ?? ui.projectId ?? db.projects[0].id;
+  const projectId = isProjectAdmin()
+    ? db.projects[0]?.id ?? null
+    : trx?.project_id ?? presetProject ?? ui.projectId ?? db.projects[0].id;
   const kind = trx?.kind ?? "pengeluaran";
+  const lockedProject = isProjectAdmin() ? db.projects.find((p) => p.id === projectId) : null;
+  const projectField = lockedProject
+    ? field(
+        "Proyek",
+        `<input type="text" value="${esc(`${lockedProject.code} · ${lockedProject.name}`)}" disabled>
+         <input type="hidden" name="project_id" value="${lockedProject.id}">`,
+      )
+    : field("Proyek", `<select name="project_id" id="f-project">${projectOptions(projectId)}</select>`);
 
   const body = `
     <div class="form-grid">
       <div class="field-row">
-        ${field("Proyek", `<select name="project_id" id="f-project">${projectOptions(projectId)}</select>`)}
+        ${projectField}
         ${field("Jenis", `<select name="kind" id="f-kind">
           <option value="pengeluaran"${kind === "pengeluaran" ? " selected" : ""}>Pengeluaran</option>
           <option value="pemasukan"${kind === "pemasukan" ? " selected" : ""}>Pemasukan</option>
@@ -1711,12 +1829,13 @@ function openTransactionModal(transactionId = null, presetProject = null) {
         ${field("Nominal", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="${trx ? num(trx.amount) : ""}" placeholder="0">`)}
       </div>
       ${field("Keterangan", textInput("description", trx?.description ?? "", "Contoh: Pembelian besi beton 12 mm"))}
-      ${field("No. referensi", textInput("ref", trx?.ref ?? "", "Opsional — nota / transfer / SPK"))}
+      ${field("No. referensi", textInput("ref", trx?.ref ?? "", "Otomatis — CO-001/KODE/XII/2026"))}
     </div>`;
 
   const form = showModal({
     title: trx ? "Ubah transaksi" : "Transaksi baru",
-    subtitle: "Nominal selalu positif; jenis transaksi menentukan arah arus kas.",
+    subtitle:
+      "Nominal selalu positif; jenis transaksi menentukan arah arus kas. Nomor referensi dibuat otomatis bila dikosongkan.",
     body,
     onSubmit: async (element) => {
       const data = new FormData(element);
@@ -1759,6 +1878,7 @@ function openProjectModal(projectId = null) {
     <div class="form-grid">
       <div class="field-row">
         ${field("Kode proyek", textInput("code", project?.code ?? "", "Contoh: DJG"))}
+        ${field("Kode referensi (untuk nomor pajak)", textInput("ref_code", project?.ref_code ?? "", "Contoh: PG-PNB"))}
         ${field("Status", `<select name="status" id="f-status">
           ${["Berjalan", "Perencanaan", "Selesai", "Ditunda", "Dibatalkan"]
             .map((s) => `<option value="${s}"${(project?.status ?? "Berjalan") === s ? " selected" : ""}>${s}</option>`)
@@ -1778,12 +1898,14 @@ function openProjectModal(projectId = null) {
 
   showModal({
     title: project ? "Ubah proyek" : "Proyek baru",
-    subtitle: "Satu proyek punya anggaran, periode, dan transaksi sendiri. Kode proyek harus unik.",
+    subtitle:
+      "Satu proyek punya anggaran, periode, dan transaksi sendiri. Kode proyek harus unik; kode referensi dipakai pada nomor referensi transaksi otomatis.",
     body,
     onSubmit: async (element) => {
       const data = new FormData(element);
       const payload = {
         code: data.get("code"),
+        ref_code: data.get("ref_code"),
         name: data.get("name"),
         client: data.get("client"),
         location: data.get("location"),
@@ -1884,6 +2006,11 @@ function openCashflowModal(cashflowId = null) {
         </select>`)}
       </div>
       ${field(
+        "Kode proyek (opsional)",
+        `<input type="text" name="project_code" id="f-project_code" list="cashflow-projects" value="${esc(row?.project_code ?? "")}" placeholder="BPK untuk proyek, KTR untuk kantor">
+        <datalist id="cashflow-projects">${[...new Set([...(db.projects || []).map((item) => String(item.ref_code || "").replace(/^PRO-/i, "").toUpperCase()).filter(Boolean), "KTR"])].map((code) => `<option value="${esc(code)}"></option>`).join("")}</datalist>`,
+      )}
+      ${field(
         "Kategori",
         `<input type="text" name="category" id="f-category" list="cashflow-categories" value="${esc(row?.category ?? "")}" placeholder="Contoh: Operasional kantor">
         <datalist id="cashflow-categories">${categories.map((name) => `<option value="${esc(name)}"></option>`).join("")}</datalist>`,
@@ -1902,6 +2029,7 @@ function openCashflowModal(cashflowId = null) {
       const payload = {
         date: data.get("date"),
         kind: data.get("kind"),
+        project_code: data.get("project_code"),
         category: data.get("category"),
         amount: money(data.get("amount")),
         description: data.get("description"),
@@ -1948,7 +2076,10 @@ function openAssetModal(assetId = null) {
         ${field("Status", `<select name="status" id="f-status">${ASSET_STATUSES.map((name) => `<option value="${name}"${(row?.status ?? "Aktif") === name ? " selected" : ""}>${name}</option>`).join("")}</select>`)}
       </div>
       <div class="field-row">
-        ${field("Nilai perolehan", `<input type="text" name="cost" id="f-cost" data-money inputmode="numeric" value="${row ? num(row.cost) : ""}" placeholder="0">`)}
+        ${field("Kuantitas", `<input type="number" name="quantity" id="f-quantity" min="1" max="100000" step="1" value="${row?.quantity ?? 1}">`)}
+        ${field("Nilai perolehan (total)", `<input type="text" name="cost" id="f-cost" data-money inputmode="numeric" value="${row ? num(row.cost) : ""}" placeholder="0">`)}
+      </div>
+      <div class="field-row">
         ${field("Umur ekonomis (bulan)", `<input type="number" name="life_months" id="f-life_months" min="0" max="600" step="1" value="${row?.life_months ?? 60}">`)}
       </div>
       ${field("Keterangan", textInput("note", row?.note ?? "", "Opsional — nomor faktur, kondisi, dsb."))}
@@ -1969,12 +2100,16 @@ function openAssetModal(assetId = null) {
         acquired_date: data.get("acquired_date"),
         status: data.get("status"),
         cost: money(data.get("cost")),
+        quantity: Number(data.get("quantity") || 1),
         life_months: Number(data.get("life_months") || 0),
         note: data.get("note"),
       };
       if (!String(payload.name || "").trim()) throw new Error("Nama aset wajib diisi.");
       if (!payload.acquired_date) throw new Error("Tanggal perolehan wajib diisi.");
       if (payload.cost <= 0) throw new Error("Nilai perolehan harus lebih besar dari nol.");
+      if (!Number.isInteger(payload.quantity) || payload.quantity < 1) {
+        throw new Error("Kuantitas harus 1 atau lebih.");
+      }
       if (!Number.isInteger(payload.life_months) || payload.life_months < 0) {
         throw new Error("Umur ekonomis harus 0 bulan atau lebih.");
       }
@@ -2071,10 +2206,10 @@ async function exportLedger() {
   const masuk = rows.filter((t) => t.kind === "pemasukan").reduce((sum, t) => sum + t.amount, 0);
   const keluar = rows.filter((t) => t.kind === "pengeluaran").reduce((sum, t) => sum + t.amount, 0);
   await exportReport({
-    filename: project ? `LamanKeuangan-Buku-Kas-Proyek-${slug(project.name)}` : "LamanKeuangan-Buku-Kas-Proyek",
+    filename: `${project ? `LamanKeuangan-Buku-Kas-Proyek-${slug(project.name)}` : "LamanKeuangan-Buku-Kas-Proyek"}${ledgerHasCustomRange() ? `-${ui.ledger.dateFrom || "awal"}-sd-${ui.ledger.dateTo || "akhir"}` : ""}`,
     sheetTitle: "Buku Kas Proyek",
     title: project ? `Buku Kas Proyek — ${project.name}` : "Buku Kas Proyek — Semua Proyek",
-    meta: `${project ? `${project.code} · ${project.name}` : "Semua proyek"} · Periode: ${periodLabel(ui.ledger.period)}`,
+    meta: `${project ? `${project.code} · ${project.name}` : "Semua proyek"} · Periode: ${ledgerPeriodLabel()}`,
     headers: ["Tanggal", "Proyek", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
     rows: rows.map((t) => [
       fmtDate(t.date), t.project, t.category, t.description || "",
@@ -2085,17 +2220,82 @@ async function exportLedger() {
   });
 }
 
+async function exportLedgerCoa() {
+  const chosen = ui.ledger.projectId ? projectById(ui.ledger.projectId) : null;
+  const rows = ledgerRows();
+  if (!rows.length) {
+    toast("Tidak ada transaksi untuk diekspor.", "error");
+    return;
+  }
+  const projectIds = new Set(rows.map((t) => t.project_id));
+  const project = chosen || (projectIds.size === 1 ? projectById(rows[0].project_id) : null);
+  const filename = `COA-Buku-Kas-${project ? slug(project.code) || slug(project.name) || "Proyek" : "Semua-Proyek"}${ledgerHasCustomRange() ? `-${ui.ledger.dateFrom || "awal"}-sd-${ui.ledger.dateTo || "akhir"}` : ""}.xlsx`;
+  try {
+    const res = await fetch("/api/export-buku-kas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        filename,
+        project: project
+          ? {
+              code: project.code,
+              name: project.name,
+              ref_code: project.ref_code,
+              client: project.client,
+              location: project.location,
+              start_date: project.start_date,
+              end_date: project.end_date,
+              budget: project.budget,
+            }
+          : { code: "SEMUA PROYEK", name: "Semua Proyek" },
+        rows: rows.map((t) => ({
+          id: t.id,
+          date: t.date,
+          category: t.category,
+          description: t.description || "",
+          kind: t.kind,
+          amount: t.amount,
+          ref: t.ref || "",
+        })),
+      }),
+    });
+    if (!res.ok) {
+      let message = "Gagal membuat workbook buku kas COA.";
+      try {
+        const data = await res.json();
+        if (data?.error) message = data.error;
+      } catch {
+        /* biarkan pesan bawaan */
+      }
+      throw new Error(message);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    toast(`Buku kas COA disimpan: ${link.download}`);
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
 async function exportCashflow() {
   const rows = cashflowRows();
-  const totals = cashflowTotals(ui.cashflow.period);
+  const totals = cashflowTotals(cashflowFilterPeriod());
   await exportReport({
-    filename: `LamanKeuangan-Cashflow-Perusahaan-${ui.cashflow.period}`,
+    filename: `LamanKeuangan-Cashflow-Perusahaan-${cashflowHasCustomRange() ? `${ui.cashflow.dateFrom || "awal"}-sd-${ui.cashflow.dateTo || "akhir"}` : ui.cashflow.period}`,
     sheetTitle: "Cashflow Perusahaan",
-    title: `Cashflow Perusahaan — ${periodLabel(ui.cashflow.period)}`,
-    meta: `PT. Diande Putra Mandiri · Kas perusahaan (non-proyek) · Periode: ${periodLabel(ui.cashflow.period)}`,
-    headers: ["Tanggal", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
+    title: `Cashflow Perusahaan — ${cashflowPeriodLabel()}`,
+    meta: `PT. Diande Putra Mandiri · Kas perusahaan (non-proyek) · Periode: ${cashflowPeriodLabel()}`,
+    headers: ["Tanggal", "Kode Proyek", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
     rows: rows.map((row) => [
       fmtDate(row.date),
+      row.project_code || "",
       row.category || "Lainnya",
       row.description || "",
       cashflowKindLabel(row.kind),
@@ -2107,7 +2307,7 @@ async function exportCashflow() {
       ["Total cash out", totals.keluar],
       ["Saldo kas perusahaan", totals.net],
     ],
-    moneyCols: [4],
+    moneyCols: [5],
   });
 }
 
@@ -2129,6 +2329,7 @@ function toast(message, tone = "ok") {
 function render() {
   document.getElementById("view").innerHTML = VIEWS[ui.view]();
   document.querySelectorAll(".nav a").forEach((link) => {
+    link.hidden = isProjectAdmin() && !PROJECT_ADMIN_VIEWS.has(link.dataset.route);
     link.classList.toggle("active", link.dataset.route === ui.view);
   });
   document.getElementById("stat-count").textContent = num(db.transactions.length);
@@ -2355,7 +2556,7 @@ async function handleAction(action, element) {
       return;
 
     case "ledger-reset":
-      Object.assign(ui.ledger, { categoryId: "", kind: "", period: "all", search: "", selected: null });
+      Object.assign(ui.ledger, { categoryId: "", kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
       return render();
 
     case "export-overview":
@@ -2367,6 +2568,9 @@ async function handleAction(action, element) {
     case "export-ledger":
       return exportLedger();
 
+    case "export-ledger-coa":
+      return exportLedgerCoa();
+
     case "new-cashflow":
       return openCashflowModal();
 
@@ -2376,6 +2580,10 @@ async function handleAction(action, element) {
         row.classList.toggle("selected", Number(row.dataset.id) === id);
       });
       return undefined;
+
+    case "cashflow-edit":
+      if (!id) return undefined;
+      return openCashflowModal(id);
 
     case "cashflow-edit-selected": {
       const cashflowId = ui.cashflow.selected;
@@ -2405,7 +2613,7 @@ async function handleAction(action, element) {
     }
 
     case "cashflow-reset":
-      Object.assign(ui.cashflow, { kind: "", period: "all", search: "", selected: null });
+      Object.assign(ui.cashflow, { kind: "", projectCode: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
       return render();
 
     case "cashflow-chart":
@@ -2464,7 +2672,7 @@ document.addEventListener("click", (event) => {
   const element = event.target.closest("[data-action]");
   if (!element) return;
   const action = element.dataset.action;
-  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "cashflow-kind", "cashflow-period"].includes(action)) {
+  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind", "cashflow-period", "cashflow-date-from", "cashflow-date-to"].includes(action)) {
     return; // ditangani pada event change
   }
   event.preventDefault();
@@ -2503,6 +2711,24 @@ document.addEventListener("change", (event) => {
   }
   if (action === "ledger-period") {
     ui.ledger.period = element.value;
+    ui.ledger.dateFrom = "";
+    ui.ledger.dateTo = "";
+    return render();
+  }
+  if (action === "ledger-date-from" || action === "ledger-date-to") {
+    ui.ledger[action === "ledger-date-from" ? "dateFrom" : "dateTo"] = element.value;
+    if (ui.ledger.dateFrom && ui.ledger.dateTo && ui.ledger.dateFrom > ui.ledger.dateTo) {
+      ui.ledger.dateFrom = element.value < ui.ledger.dateTo ? element.value : "";
+      ui.ledger.dateTo = element.value < ui.ledger.dateTo ? ui.ledger.dateTo : element.value;
+      const fromInput = document.querySelector('[data-action="ledger-date-from"]');
+      const toInput = document.querySelector('[data-action="ledger-date-to"]');
+      if (fromInput) fromInput.value = ui.ledger.dateFrom;
+      if (toInput) toInput.value = ui.ledger.dateTo;
+    }
+    ui.ledger.period = "all";
+    const periodSelect = document.querySelector('[data-action="ledger-period"]');
+    if (periodSelect) periodSelect.value = "all";
+    ui.ledger.selected = null;
     return renderLedgerRows();
   }
   if (action === "cashflow-kind") {
@@ -2510,8 +2736,29 @@ document.addEventListener("change", (event) => {
     ui.cashflow.selected = null;
     return renderCashflowRows();
   }
+  if (action === "cashflow-project") {
+    ui.cashflow.projectCode = element.value;
+    ui.cashflow.selected = null;
+    return renderCashflowRows();
+  }
   if (action === "cashflow-period") {
     ui.cashflow.period = element.value;
+    ui.cashflow.dateFrom = "";
+    ui.cashflow.dateTo = "";
+    ui.cashflow.selected = null;
+    return render();
+  }
+  if (action === "cashflow-date-from" || action === "cashflow-date-to") {
+    const key = action === "cashflow-date-from" ? "dateFrom" : "dateTo";
+    ui.cashflow[key] = element.value;
+    if (ui.cashflow.dateFrom && ui.cashflow.dateTo && ui.cashflow.dateFrom > ui.cashflow.dateTo) {
+      const [from, to] = ui.cashflow.dateFrom < ui.cashflow.dateTo
+        ? [ui.cashflow.dateFrom, ui.cashflow.dateTo]
+        : [ui.cashflow.dateTo, ui.cashflow.dateFrom];
+      ui.cashflow.dateFrom = from;
+      ui.cashflow.dateTo = to;
+    }
+    ui.cashflow.period = "all";
     ui.cashflow.selected = null;
     return render();
   }
@@ -2613,9 +2860,11 @@ function initMobileNav() {
 
 function routeFromHash(autoOpenGroups = false) {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  /* Tanpa hash, aplikasi langsung membuka cashflow perusahaan. */
-  const name = parts[0] || "cashflow";
-  ui.view = Object.hasOwn(VIEWS, name) ? name : "cashflow";
+  /* Tanpa hash: cashflow perusahaan, atau buku kas proyek untuk admin proyek. */
+  const home = isProjectAdmin() ? "ledger" : "cashflow";
+  const name = parts[0] || home;
+  ui.view = Object.hasOwn(VIEWS, name) ? name : home;
+  if (isProjectAdmin() && !PROJECT_ADMIN_VIEWS.has(ui.view)) ui.view = "ledger";
 
   if (ui.view === "project") {
     const id = Number(parts[1]);
@@ -2668,7 +2917,7 @@ async function boot() {
   initProjectNav();
   initMobileNav();
   window.addEventListener("hashchange", () => routeFromHash(true));
-  if (!location.hash) location.replace("#/cashflow");
+  if (!location.hash) location.replace(isProjectAdmin() ? "#/ledger" : "#/cashflow");
   routeFromHash();
   if (me?.role === "owner") loadUsers().catch(() => {});
 }

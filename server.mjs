@@ -41,6 +41,7 @@ import {
   deleteUser,
   findUser,
   isOwner,
+  listProjectOptions,
   listUsers,
   loginWithGoogle,
   openStore,
@@ -74,6 +75,7 @@ import {
   verifyGoogleIdToken,
 } from "./lib/google.mjs";
 import { reportXlsx } from "./lib/xlsx.mjs";
+import { bukuKasCoaXlsx } from "./lib/buku-kas-coa.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(HERE, "public");
@@ -344,6 +346,26 @@ async function handleApi(req, res, url) {
   const actor = await currentActor(req);
   if (!actor) throw new HttpError(401, "Sesi Anda berakhir. Silakan masuk kembali.");
 
+  /*
+   * Admin proyek: satu proyek, satu-satunya aksi tulis adalah tambah/ubah
+   * transaksi. Sisanya ditolak di server, bukan sekadar disembunyikan di UI.
+   */
+  if (actor.role === "project") {
+    const blocked =
+      resource === "users" ||
+      resource === "categories" ||
+      resource === "cashflow" ||
+      resource === "assets" ||
+      (resource === "projects" && method !== "GET") ||
+      (resource === "transactions" && method === "DELETE");
+    if (blocked) {
+      throw new HttpError(
+        403,
+        "Akun admin proyek hanya bisa menambah atau mengubah transaksi proyeknya.",
+      );
+    }
+  }
+
   if (resource === "me") {
     if (method === "PUT") {
       const body = await readJson(req);
@@ -384,6 +406,7 @@ async function handleApi(req, res, url) {
   }
 
   if (resource === "projects") {
+    if (!id && method === "GET") return sendJson(res, 200, listProjectOptions(actor));
     if (!id && method === "POST") return sendJson(res, 201, await createProject(actor, await readJson(req)));
     if (id && method === "PUT") return sendJson(res, 200, await updateProject(actor, id, await readJson(req)));
     if (id && method === "DELETE") return sendJson(res, 200, await deleteProject(actor, id));
@@ -417,6 +440,22 @@ async function handleApi(req, res, url) {
     if (id && method === "PUT") return sendJson(res, 200, await updateAsset(actor, id, await readJson(req)));
     if (id && method === "DELETE") return sendJson(res, 200, await deleteAsset(actor, id));
     throw new HttpError(405, "Metode tidak didukung untuk aset perusahaan.");
+  }
+
+  if (resource === "export-buku-kas" && method === "POST") {
+    const body = await readJson(req);
+    const buffer = bukuKasCoaXlsx({
+      project: body.project && typeof body.project === "object" ? body.project : {},
+      rows: Array.isArray(body.rows) ? body.rows : [],
+    });
+    const filename = sanitizeFilename(body.filename || "Buku-Kas-Proyek-COA");
+    res.writeHead(200, {
+      "Content-Type": MIME[".xlsx"],
+      "Content-Length": buffer.length,
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store",
+    });
+    return res.end(buffer);
   }
 
   if (resource === "export" && method === "POST") {

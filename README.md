@@ -58,6 +58,22 @@ username dan password, dan hanya melihat proyek serta cashflow miliknya sendiri.
 
 - Proyek dan cashflow yang sudah ada menjadi milik akun `DPM`, sehingga
   pekerjaan DPM tetap utuh saat login diaktifkan.
+- **Admin proyek**: akun khusus satu proyek, dibuat pemilik lewat **Pengguna →
+  + Pengguna** dengan peran *Admin proyek* lalu memilih proyeknya (mis. Admin
+  untuk `SEKOLAH BPK PENABUR`). Akun ini membuka modul proyek itu — dashboard,
+  buku kas, master proyek, kategori, dan ekspor laporan — tetapi satu-satunya
+  aksi tulis adalah **tambah dan ubah transaksi**. Hapus transaksi, ubah proyek,
+  kategori, cashflow, dan aset ditolak server dengan `403`, bukan sekadar
+  tombol yang disembunyikan. Cashflow perusahaan dan aset perusahaan tidak ikut
+  terlihat. Batas proyek tidak berlaku untuk peran ini.
+- **Nomor referensi otomatis**: bila kolom *No. referensi* kosong, server
+  membuat nomor bergaya laporan pajak, mis. `CO-002/PG-PNB/DPM-TOT/XII/2026` —
+  `CO` untuk pengeluaran dan `CI` untuk pemasukan, nomor urut 3 digit per proyek
+  per bulan, kode referensi proyek, token perusahaan, bulan romawi, dan tahun
+  pajak. Kode tengah diambil dari isian **Kode referensi** pada proyek (mis.
+  `PG-PNB`); bila kosong dipakai inisial kode proyek. Token perusahaan diatur
+  lewat `LK_REF_COMPANY` (bawaan `DPM-TOT`). Nomor yang sudah ada tidak berubah
+  saat transaksi diubah.
 - Setelah masuk, aplikasi langsung membuka **Cashflow Perusahaan**; menu itu
   juga berada paling atas, di atas modul proyek.
 - Menu **Pengguna** terbuka untuk semua akun dan menampilkan detail perusahaan
@@ -89,8 +105,9 @@ username dan password, dan hanya melihat proyek serta cashflow miliknya sendiri.
   Akun `DPM` memakai logo DPM (`/assets/logo-dpm.png`) sebagai foto awal.
   Akun Google memakai foto profil Google-nya bila tersedia.
 - **Aset perusahaan**: menu *Aset Perusahaan* mencatat aset tetap milik akun
-  (kode, nama, kategori, lokasi, tanggal dan nilai perolehan, umur ekonomis
-  dalam bulan, status, keterangan). Penyusutan dan nilai buku dihitung dengan
+  (kode, nama, kuantitas, kategori, lokasi, tanggal dan nilai perolehan, umur
+  ekonomis dalam bulan, status, keterangan). Nilai perolehan adalah total untuk
+  seluruh kuantitas dalam satu catatan. Penyusutan dan nilai buku dihitung dengan
   metode garis lurus — nilai perolehan ÷ umur ekonomis — dan isi umur 0 bulan
   untuk aset yang tidak disusutkan seperti tanah. Aset terpisah dari kas proyek
   dan hanya terlihat oleh akun pemiliknya.
@@ -186,12 +203,11 @@ folder data permanen.
 ## Data
 
 - Berkas data: `data/lamankeungan.json`, dibuat otomatis saat pertama
-  dijalankan. Repositori ini sengaja **tidak** memuat data keuangan: aplikasi
-  mulai dengan kategori bawaan dan daftar proyek kosong.
-- Untuk mulai dari data yang sudah ada, letakkan `seed.json` di `data/` sebelum
-  server pertama kali dijalankan; isinya dipakai sebagai data awal lalu
-  disimpan sebagai `lamankeungan.json`. Berkas seed dari aplikasi desktop
-  berisi 2 proyek, 14 kategori, dan transaksi yang tercatat.
+  dijalankan.
+- `data/seed.json` adalah data awal: dipakai selama `lamankeungan.json` belum
+  ada, lalu disimpan sebagai berkas data. Isinya cadangan data produksi akun
+  DPM (proyek Sekolah BPK Penabur, 2 transaksi proyek, 12 cashflow, 2 aset),
+  sehingga instance baru menampilkan angka yang sama dengan situs live.
 - Berkas data diabaikan Git (lihat `.gitignore`), jadi aman menjalankan server
   langsung di folder hasil clone tanpa ikut ter-commit.
 - Transaksi proyek dan transaksi cashflow perusahaan disimpan di berkas yang
@@ -205,8 +221,40 @@ folder data permanen.
   LK_DATA_DIR=/srv/lamankeuangan node server.mjs
   ```
 
-- Cadangkan cukup dengan menyalin `lamankeungan.json`. Untuk mengulang dari
-  data awal, hentikan server lalu hapus berkas itu.
+- Cadangan dan pemulihan data live memakai `tools/backup.mjs` dan
+  `tools/restore.mjs` (lihat bagian berikut). Untuk mengulang dari data awal,
+  hentikan server lalu hapus `lamankeungan.json`.
+
+## Cadangan & pemulihan
+
+`tools/backup.mjs` menarik data dari situs live lalu menyimpannya ke `backup/`,
+dan `tools/restore.mjs` mengembalikannya. Keduanya tanpa dependensi; folder
+`backup/` diabaikan Git karena berisi data keuangan.
+
+```bash
+node tools/backup.mjs                 # live -> backup/lamkeudpm-<waktu>.json + latest.json
+node tools/restore.mjs --dry-run      # lihat apa yang akan dipulihkan
+node tools/restore.mjs                # latest.json -> data/lamankeungan.json
+node tools/restore.mjs --to supabase  # pulihkan ke Supabase (butuh kunci server)
+```
+
+- Pilihan backup: `--base` (bawaan `https://lamkeudpm.vercel.app`), `--user`
+  (bawaan `DPM`), `--pass`, `--out`; bisa juga lewat `LK_BASE`, `LK_USER`,
+  `LK_PASS`, dan `LK_BACKUP_DIR`.
+- Pemulihan ke berkas mempertahankan akun dan rahasia sesi yang sudah ada, dan
+  menyalin berkas lama ke `backup/sebelum-pulih-<waktu>.json` lebih dahulu.
+- Pemulihan ke Supabase hanya mengganti daftar proyek, kategori, transaksi,
+  cashflow, dan aset; pengguna serta rahasia sesi di objek itu dibiarkan utuh.
+  Kredensial dibaca dari `SUPABASE_URL` + `SUPABASE_SECRET_KEY` (lingkungan atau
+  `.deploy-secrets`); tanpa kredensial pakai `--to file`.
+- `--data-dir` memilih folder tujuan (bawaan `data/`, atau `LK_DATA_DIR`).
+- `--keep` menyisakan sekian cadangan harian terbaru (bawaan 30); `latest.json`
+  dan salinan `sebelum-pulih-*` tidak ikut dihitung.
+- Jadwal harian: `./tools/jadwalkan-backup.sh` memasang timer systemd pengguna
+  `lamkeu-backup.timer` (bawaan 21:00, `Persistent=true` sehingga mengejar jam
+  yang terlewat) atau baris cron bila systemd tidak tersedia. Ubah jam dan
+  retensi lewat `LK_TIME=06:30 LK_KEEP=14 ./tools/jadwalkan-backup.sh`, lalu
+  hentikan dengan `systemctl --user disable --now lamkeu-backup.timer`.
 
 ## Fitur
 
@@ -222,7 +270,7 @@ proyek).
 | **Master Proyek** | CRUD proyek: kode, nama, klien, lokasi, anggaran, periode, status, catatan |
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total |
 | **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor |
-| **Aset Perusahaan** | Daftar aset tetap dengan nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
+| **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
 
 **Ekspor Excel** di setiap layar menghasilkan berkas `.xlsx` asli dengan kop
 PT. Diande Putra Mandiri, judul laporan, tabel berwarna, filter otomatis,
@@ -253,6 +301,7 @@ POST   /api/assets              buat aset perusahaan
 PUT    /api/assets/:id          ubah aset perusahaan
 DELETE /api/assets/:id          hapus aset perusahaan
 POST   /api/export              hasilkan laporan Excel (menerima isi tabel)
+POST   /api/export-buku-kas     workbook buku kas proyek 4 sheet sesuai COA Dasar DPM (COA, Buku Kas, Laba Rugi, Jurnal Umum)
 GET    /api/health              status server, lokasi data, mode penyimpanan (file/supabase)
 POST   /api/register            pendaftaran pengunjung (status menunggu)
 GET    /api/auth/google         mulai masuk dengan Google (redirect ke Google)
@@ -261,9 +310,10 @@ POST   /api/login               masuk, menyetel cookie sesi
 POST   /api/logout              keluar, menghapus cookie sesi
 GET    /api/me                  akun yang sedang masuk beserta batas proyek
 PUT    /api/me                  ganti foto profil sendiri
+GET    /api/projects            pilihan proyek untuk admin proyek (pemilik: semua proyek)
 GET    /api/users               daftar pengguna (pemilik saja)
-POST   /api/users               buat pengguna (pemilik saja)
-PUT    /api/users/:id           ubah nama, password, atau batas proyek (pemilik saja)
+POST   /api/users               buat pengguna atau admin proyek (pemilik saja)
+PUT    /api/users/:id           ubah nama, password, peran, proyek, atau batas proyek (pemilik saja)
 DELETE /api/users/:id           hapus pengguna (pemilik saja)
 ```
 
@@ -282,8 +332,14 @@ web/
 │   ├── store.mjs         # penyimpanan JSON + validasi
 │   └── xlsx.mjs          # penulis .xlsx tanpa dependensi
 ├── data/
-│   ├── seed.json         # opsional, data awal (tidak disertakan di repo)
+│   ├── seed.json         # data awal (cadangan produksi, ikut di-commit)
 │   └── lamankeungan.json # data berjalan (dibuat otomatis, diabaikan Git)
+├── tools/
+│   ├── backup.mjs        # tarik data live ke backup/*.json
+│   ├── restore.mjs       # pulihkan cadangan ke berkas lokal atau Supabase
+│   ├── uji-admin-proyek.mjs # uji peran admin proyek di server lokal sementara
+│   └── jadwalkan-backup.sh # pasang timer systemd/cron cadangan harian
+├── backup/               # hasil cadangan (diabaikan Git)
 └── public/
     ├── index.html
     ├── css/app.css

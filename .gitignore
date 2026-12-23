@@ -2,6 +2,9 @@
 data/*.json
 !data/.gitkeep
 
+# Hasil cadangan tools/backup.mjs juga berisi data keuangan.
+backup/
+
 # Berkas sistem / editor
 .DS_Store
 Thumbs.db

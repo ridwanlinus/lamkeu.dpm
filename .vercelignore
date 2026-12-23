@@ -1,0 +1,7 @@
+# Rahasia dan data lokal tidak boleh ikut terunggah ke deployment.
+.deploy-secrets
+.env
+.env.*
+backup/
+data/lamankeungan.json
+tools/
