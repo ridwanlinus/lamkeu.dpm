@@ -1352,6 +1352,24 @@ function cashCodesView() {
     const key = String(code || "").toLowerCase();
     return list.filter((row) => String(row.cash_code || "").toLowerCase() === key).length;
   };
+  /* Debit = uang masuk, kredit = uang keluar. Transaksi proyek hasil sinkron
+     (punya cashflow_id) tidak dihitung dua kali karena sudah ada di cashflow. */
+  const flow = (code) => {
+    const key = String(code || "").toLowerCase();
+    const total = { debit: 0, kredit: 0 };
+    for (const row of db.cashflow || []) {
+      if (String(row.cash_code || "").toLowerCase() !== key) continue;
+      if (row.kind === "masuk") total.debit += Number(row.amount) || 0;
+      else total.kredit += Number(row.amount) || 0;
+    }
+    for (const row of db.transactions || []) {
+      if (row.cashflow_id) continue;
+      if (String(row.cash_code || "").toLowerCase() !== key) continue;
+      if (row.kind === "pemasukan") total.debit += Number(row.amount) || 0;
+      else total.kredit += Number(row.amount) || 0;
+    }
+    return total;
+  };
   const selected = rows.find((row) => row.id === ui.cashCodeSelected) || null;
 
   return `
@@ -1367,20 +1385,23 @@ function cashCodesView() {
   <article class="card">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Cashflow Perusahaan</th><th class="num">Transaksi Proyek</th></tr></thead>
+        <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Cashflow Perusahaan</th><th class="num">Transaksi Proyek</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
         <tbody>
           ${rows.length
             ? rows
-                .map(
-                  (row) => `<tr class="clickable${ui.cashCodeSelected === row.id ? " selected" : ""}" data-action="select-cash-code" data-id="${row.id}">
+                .map((row) => {
+                  const total = flow(row.code);
+                  return `<tr class="clickable${ui.cashCodeSelected === row.id ? " selected" : ""}" data-action="select-cash-code" data-id="${row.id}">
                     <td class="strong">${esc(row.code)}</td>
                     <td>${esc(row.name || "—")}</td>
                     <td class="num">${count(db.cashflow || [], row.code)}</td>
                     <td class="num">${count(db.transactions || [], row.code)}</td>
-                  </tr>`,
-                )
+                    <td class="num">${rp(total.debit)}</td>
+                    <td class="num">${rp(total.kredit)}</td>
+                  </tr>`;
+                })
                 .join("")
-            : `<tr><td colspan="4"><p class="empty">Belum ada kode kas. Tambahkan lewat tombol + Kode Kas.</p></td></tr>`}
+            : `<tr><td colspan="6"><p class="empty">Belum ada kode kas. Tambahkan lewat tombol + Kode Kas.</p></td></tr>`}
         </tbody>
       </table>
     </div>

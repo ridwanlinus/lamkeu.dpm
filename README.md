@@ -272,7 +272,7 @@ proyek).
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total. Kategori bawaan mengikuti COA umum (akun pendapatan & beban, mis. `5402 - Biaya Bahan Bakar & Pelumas`); ekspor Buku Kas COA membaca kode 4 digit di awal nama kategori |
 | **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor. Punya kolom **Kode Kas** (mis. `KTR` = Kantor Utama) di samping kode proyek. |
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
-| **Kode Kas** | Master kode kas perusahaan di grup Perusahaan (di luar modul proyek): kode pendek + keterangan (mis. `KTR` = Kantor Utama), jumlah pemakaian di cashflow perusahaan dan transaksi proyek, CRUD. Kode ikut ditawarkan sebagai saran di form cashflow dan form transaksi |
+| **Kode Kas** | Master kode kas perusahaan di grup Perusahaan (di luar modul proyek): kode pendek + keterangan (mis. `KTR` = Kantor Utama), jumlah pemakaian di cashflow perusahaan dan transaksi proyek, kolom Debit (uang masuk) dan Kredit (uang keluar), CRUD. Debit/Kredit menjumlahkan cashflow perusahaan dan transaksi proyek tanpa menghitung dua kali transaksi proyek hasil sinkron. Kode ikut ditawarkan sebagai saran di form cashflow dan form transaksi |
 
 **Sinkron cashflow ↔ buku kas proyek**: transaksi cashflow perusahaan yang
 punya kode proyek (mis. `BPK`) otomatis dicatat juga di Buku Kas Proyek proyek
