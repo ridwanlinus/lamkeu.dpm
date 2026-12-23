@@ -27,6 +27,7 @@ import {
   CASHFLOW_CATEGORIES,
   CASHFLOW_KINDS,
   createAsset,
+  createCashCode,
   createCashflow,
   createCategory,
   createProject,
@@ -34,6 +35,7 @@ import {
   createUser,
   currentAccount,
   deleteAsset,
+  deleteCashCode,
   deleteCashflow,
   deleteCategory,
   deleteProject,
@@ -51,6 +53,7 @@ import {
   signupWithGoogle,
   storageInfo,
   updateAsset,
+  updateCashCode,
   updateCashflow,
   updateCategory,
   updateProject,
@@ -356,6 +359,7 @@ async function handleApi(req, res, url) {
       resource === "categories" ||
       resource === "cashflow" ||
       resource === "assets" ||
+      resource === "cash-codes" ||
       (resource === "projects" && method !== "GET") ||
       (resource === "transactions" && method === "DELETE");
     if (blocked) {
@@ -433,6 +437,13 @@ async function handleApi(req, res, url) {
     if (id && method === "PUT") return sendJson(res, 200, await updateCashflow(actor, id, await readJson(req)));
     if (id && method === "DELETE") return sendJson(res, 200, await deleteCashflow(actor, id));
     throw new HttpError(405, "Metode tidak didukung untuk cashflow.");
+  }
+
+  if (resource === "cash-codes") {
+    if (!id && method === "POST") return sendJson(res, 201, await createCashCode(await readJson(req)));
+    if (id && method === "PUT") return sendJson(res, 200, await updateCashCode(id, await readJson(req)));
+    if (id && method === "DELETE") return sendJson(res, 200, await deleteCashCode(id));
+    throw new HttpError(405, "Metode tidak didukung untuk kode kas.");
   }
 
   if (resource === "assets") {

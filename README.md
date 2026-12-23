@@ -272,6 +272,7 @@ proyek).
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total |
 | **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor. Punya kolom **Kode Kas** (mis. `KTR` = Kantor Utama) di samping kode proyek. |
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
+| **Kode Kas** | Master kode kas perusahaan di grup Perusahaan (di luar modul proyek): kode pendek + keterangan (mis. `KTR` = Kantor Utama), jumlah pemakaian di cashflow perusahaan dan transaksi proyek, CRUD. Kode ikut ditawarkan sebagai saran di form cashflow dan form transaksi |
 
 **Ekspor Excel** di setiap layar menghasilkan berkas `.xlsx` asli dengan kop
 PT. Diande Putra Mandiri, judul laporan, tabel berwarna, filter otomatis,
@@ -298,6 +299,9 @@ GET    /api/cashflow            transaksi cashflow perusahaan
 POST   /api/cashflow            buat transaksi cashflow (kind: masuk/keluar)
 PUT    /api/cashflow/:id        ubah transaksi cashflow
 DELETE /api/cashflow/:id        hapus transaksi cashflow
+POST   /api/cash-codes          buat kode kas (kode + keterangan)
+PUT    /api/cash-codes/:id      ubah kode kas (kode lama di transaksi ikut berganti)
+DELETE /api/cash-codes/:id      hapus kode kas (ditolak bila masih dipakai)
 POST   /api/assets              buat aset perusahaan
 PUT    /api/assets/:id          ubah aset perusahaan
 DELETE /api/assets/:id          hapus aset perusahaan

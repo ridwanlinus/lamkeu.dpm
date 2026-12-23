@@ -87,7 +87,7 @@ const slug = (value) => String(value || "").replace(/[^a-zA-Z0-9]+/g, "-").repla
 
 /* --------------------------------------------------------------------- data */
 
-let db = { projects: [], categories: [], transactions: [], cashflow: [], assets: [] };
+let db = { projects: [], categories: [], transactions: [], cashflow: [], assets: [], cash_codes: [] };
 /* Akun yang sedang masuk, dari GET /api/me. */
 let me = null;
 const state = { users: [] };
@@ -105,6 +105,7 @@ const ui = {
   categorySelected: null,
   cashflow: { kind: "", projectCode: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, chart: 0 },
   assets: { category: "", status: "", search: "", selected: null },
+  cashCodeSelected: null,
 };
 
 async function api(path, { method = "GET", body } = {}) {
@@ -348,9 +349,28 @@ const CASHFLOW_CATEGORIES = [
 
 const cashflowKindLabel = (kind) => (kind === "masuk" ? "Cash In" : "Cash Out");
 
-/* Kode kas: KTR dipakai untuk kas Kantor Utama. */
+/* Kode kas: master di db.cash_codes; KTR = Kantor Utama sebagai cadangan. */
 const KAS_CODE_LABELS = { KTR: "Kantor Utama" };
-const kasCodeTitle = (code) => KAS_CODE_LABELS[String(code || "").trim().toUpperCase()] || "";
+function cashCodeByName(code) {
+  const key = String(code || "").trim().toUpperCase();
+  if (!key) return null;
+  return (db.cash_codes || []).find((row) => String(row.code || "").toUpperCase() === key) || null;
+}
+const kasCodeTitle = (code) => cashCodeByName(code)?.name || KAS_CODE_LABELS[String(code || "").trim().toUpperCase()] || "";
+
+/* Pilihan datalist kode kas: master ditambah kode yang sudah dipakai data. */
+function cashCodeOptionsHtml(usedCodes = []) {
+  const rows = [...(db.cash_codes || [])];
+  for (const code of usedCodes) {
+    const key = String(code || "").trim();
+    if (!key) continue;
+    if (rows.some((row) => String(row.code).toUpperCase() === key.toUpperCase())) continue;
+    rows.push({ code: key, name: kasCodeTitle(key) });
+  }
+  return rows
+    .map((row) => `<option value="${esc(row.code)}">${esc(row.name || row.code)}</option>`)
+    .join("");
+}
 
 const cashflowProjectCode = (row) => String(row?.project_code || "KTR").trim().toUpperCase() || "KTR";
 
@@ -1318,6 +1338,84 @@ function categoriesView() {
   <p class="ledger-foot"><span class="summary">${rows.length} kategori · Total pengeluaran tercatat ${rp(totalSpend)} · Total transaksi ${rp(totalAll)}</span></p>`;
 }
 
+/* --------------------------------------------------------------- kode kas */
+
+function cashCodesRows() {
+  return [...(db.cash_codes || [])].sort((a, b) =>
+    String(a.code || "").localeCompare(String(b.code || ""), "id", { sensitivity: "base" }),
+  );
+}
+
+function cashCodesView() {
+  const rows = cashCodesRows();
+  const count = (list, code) => {
+    const key = String(code || "").toLowerCase();
+    return list.filter((row) => String(row.cash_code || "").toLowerCase() === key).length;
+  };
+  const selected = rows.find((row) => row.id === ui.cashCodeSelected) || null;
+
+  return `
+  <header class="page-head">
+    <div><h1>Kode Kas</h1><p>Master kode kas perusahaan — di luar modul proyek, dipakai di cashflow perusahaan dan buku kas proyek</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="edit-cash-code" data-id="${selected ? selected.id : ""}">Ubah</button>
+      <button class="btn danger" data-action="delete-cash-code" data-id="${selected ? selected.id : ""}">Hapus</button>
+      <button class="btn primary" data-action="new-cash-code">+ Kode Kas</button>
+    </div>
+  </header>
+
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Cashflow Perusahaan</th><th class="num">Transaksi Proyek</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows
+                .map(
+                  (row) => `<tr class="clickable${ui.cashCodeSelected === row.id ? " selected" : ""}" data-action="select-cash-code" data-id="${row.id}">
+                    <td class="strong">${esc(row.code)}</td>
+                    <td>${esc(row.name || "—")}</td>
+                    <td class="num">${count(db.cashflow || [], row.code)}</td>
+                    <td class="num">${count(db.transactions || [], row.code)}</td>
+                  </tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="4"><p class="empty">Belum ada kode kas. Tambahkan lewat tombol + Kode Kas.</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>
+
+  <p class="ledger-foot"><span class="summary">${rows.length} kode kas</span></p>`;
+}
+
+function openCashCodeModal(cashCodeId = null) {
+  const row = cashCodeId ? (db.cash_codes || []).find((item) => item.id === Number(cashCodeId)) : null;
+  const body = `
+    <div class="form-grid">
+      ${field("Kode kas", textInput("code", row?.code ?? "", "Contoh: KTR", "required maxlength=\"20\""))}
+      ${field("Keterangan", textInput("name", row?.name ?? "", "Contoh: Kantor Utama"))}
+    </div>`;
+
+  showModal({
+    title: row ? "Ubah kode kas" : "Kode kas baru",
+    subtitle: "Kode kas dipakai di cashflow perusahaan dan buku kas proyek. Kode disimpan huruf besar dan harus unik.",
+    body,
+    onSubmit: async (element) => {
+      const data = new FormData(element);
+      const payload = { code: data.get("code"), name: data.get("name") };
+      if (!String(payload.code || "").trim()) throw new Error("Kode kas wajib diisi.");
+      if (row) {
+        await api(`/cash-codes/${row.id}`, { method: "PUT", body: payload });
+      } else {
+        await api("/cash-codes", { method: "POST", body: payload });
+      }
+      await reload();
+      toast(row ? "Kode kas diperbarui." : `Kode kas ${String(payload.code).toUpperCase()} dibuat.`);
+    },
+  });
+}
+
 /* -------------------------------------------------------------- pengguna */
 
 async function loadUsers() {
@@ -1734,6 +1832,7 @@ const VIEWS = {
   ledger: ledgerView,
   projects: projectsView,
   categories: categoriesView,
+  "cash-codes": cashCodesView,
   cashflow: cashflowView,
   assets: assetsView,
   users: usersView,
@@ -1842,7 +1941,7 @@ function openTransactionModal(transactionId = null, presetProject = null) {
         ${field("Tanggal", `<input type="date" name="date" id="f-date" value="${trx?.date ?? todayIso()}">`)}
         ${field("Nominal", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="${trx ? num(trx.amount) : ""}" placeholder="0">`)}
       </div>
-      ${field("Kode kas (opsional)", textInput("cash_code", trx?.cash_code ?? "", "Contoh: DPM"))}
+      ${field("Kode kas (opsional)", `<input type="text" name="cash_code" id="f-cash_code" list="tx-cash-codes" value="${esc(trx?.cash_code ?? "")}" placeholder="Kosongkan atau pilih kode kas"><datalist id="tx-cash-codes">${cashCodeOptionsHtml((db.transactions || []).map((item) => item.cash_code))}</datalist>`)}
       ${field("Keterangan", textInput("description", trx?.description ?? "", "Contoh: Pembelian besi beton 12 mm"))}
       ${field("No. referensi", textInput("ref", trx?.ref ?? "", "Otomatis — CO-001/KODE/XII/2026"))}
     </div>`;
@@ -2024,7 +2123,7 @@ function openCashflowModal(cashflowId = null) {
       ${field(
         "Kode kas (opsional)",
         `<input type="text" name="cash_code" id="f-cash_code" list="cashflow-cash-codes" value="${esc(row?.cash_code ?? "")}" placeholder="KTR untuk Kantor Utama">
-        <datalist id="cashflow-cash-codes">${[...new Set([...Object.keys(KAS_CODE_LABELS), ...(db.cashflow || []).map((item) => item.cash_code).filter(Boolean)])].map((code) => `<option value="${esc(code)}">${esc(KAS_CODE_LABELS[code] || code)}</option>`).join("")}</datalist>`,
+        <datalist id="cashflow-cash-codes">${cashCodeOptionsHtml((db.cashflow || []).map((item) => item.cash_code))}</datalist>`,
       )}
       ${field(
         "Kode proyek (opsional)",
@@ -2535,6 +2634,34 @@ async function handleAction(action, element) {
       ui.categorySelected = id;
       return render();
 
+    case "new-cash-code":
+      return openCashCodeModal();
+
+    case "edit-cash-code":
+      if (!id) return toast("Pilih satu kode kas terlebih dahulu.", "error");
+      return openCashCodeModal(id);
+
+    case "delete-cash-code": {
+      if (!id) return toast("Pilih satu kode kas terlebih dahulu.", "error");
+      const row = (db.cash_codes || []).find((item) => item.id === id);
+      if (!row) return undefined;
+      const yes = await askConfirm({ title: "Hapus kode kas", message: `Hapus kode kas "${row.code}"?` });
+      if (!yes) return undefined;
+      try {
+        await api(`/cash-codes/${id}`, { method: "DELETE" });
+        if (ui.cashCodeSelected === id) ui.cashCodeSelected = null;
+        await reload();
+        toast("Kode kas dihapus.");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return undefined;
+    }
+
+    case "select-cash-code":
+      ui.cashCodeSelected = id;
+      return render();
+
     case "new-transaction":
       return openTransactionModal(null, ui.view === "ledger" ? ui.ledger.projectId : ui.projectId);
 
@@ -2903,6 +3030,9 @@ function routeFromHash(autoOpenGroups = false) {
   }
   if (ui.view === "assets") {
     ui.assets.selected = null;
+  }
+  if (ui.view === "cash-codes") {
+    ui.cashCodeSelected = null;
   }
   /* Saat pindah halaman, jangan biarkan halaman proyek aktif tersembunyi di balik
      menu tergulung. Pemuatan ulang tetap memakai pilihan pengguna. */
