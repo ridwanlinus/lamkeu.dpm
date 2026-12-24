@@ -270,7 +270,7 @@ proyek).
 | **Buku Kas Proyek** | Buku kas gabungan atau khusus satu proyek, filter proyek/kategori/jenis/periode/pencarian, tambah/ubah/hapus transaksi. Kolomnya sejajar dengan Cashflow Perusahaan: Tanggal, Kode Kas (kosong sampai diisi), Kode Proyek (kode pendek proyek, mis. `BPK` dari `PRO-BPK`), Kategori, Keterangan, Jenis, Nominal, Referensi. Hanya entri yang kode proyeknya sama dengan kode pendek proyek yang terpilih yang ditampilkan, plus entri yang kolom Kode Proyek kosong. Kode lain diabaikan, sehingga entri yang sudah diubah kodenya tidak lagi muncul di buku kas proyek itu. |
 | **Master Proyek** | CRUD proyek: kode, nama, klien, lokasi, anggaran, periode, status, catatan |
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total. Kategori bawaan mengikuti COA umum (akun pendapatan & beban, mis. `5402 - Biaya Bahan Bakar & Pelumas`); ekspor Buku Kas COA membaca kode 4 digit di awal nama kategori |
-| **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/kode proyek/kode kas/pihak/periode/pencarian, CRUD, ekspor. KPI, grafik, tabel, dan ekspor mengikuti semua filter aktif. Kolom **Kode Kas** (mis. `KTR` = Kantor Utama) dan **Pihak** (penerima/vendor atau PIC) wajib dipilih dari master; kode proyek opsional dan harus ada di Master Proyek. Kolom **Kategori (COA)** ditentukan otomatis dari keterangan (lihat bagian *Kategori otomatis dari keterangan*). Data lama yang menulis kode dalam tanda kurung, mis. `(KTR)`, diisi otomatis ke kolom Kode Kas saat data dimuat; `node tools/calon-pihak.mjs` mencetak calon nama pihak dari uraian lama. |
+| **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/kode proyek/kode kas/pihak/periode/pencarian, CRUD, ekspor. KPI, grafik, tabel, dan ekspor mengikuti semua filter aktif. Kolom **Kode Kas** (mis. `KTR` = Kantor Utama) dan **Pihak** (penerima/vendor atau PIC) wajib dipilih dari master; kode proyek opsional dan harus ada di Master Proyek. Kolom **Kategori (COA)** ditentukan otomatis dari keterangan (lihat bagian *Kategori otomatis dari keterangan*). Kolom **Pihak** juga diisi otomatis dari nama di keterangan saat data dimuat (lihat bagian *Pihak otomatis dari keterangan*). Data lama yang menulis kode dalam tanda kurung, mis. `(KTR)`, diisi otomatis ke kolom Kode Kas saat data dimuat. |
 | **Pihak** | Master pihak (karyawan, vendor, penerima, lainnya) dengan jumlah transaksi, total cash out, dan total cash in per pihak; tombol **Lihat transaksi** membuka Cashflow dengan filter pihak tersebut. Dipakai untuk menjawab pertanyaan seperti "pengeluaran Pak Yosep". |
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
 | **Jurnal** | Jurnal umum perusahaan (grup Perusahaan): entri tanggal, no. bukti otomatis (`JU-001`), keterangan, dan baris akun COA dengan debit/kredit; total debit wajib sama dengan total kredit; CRUD. |
@@ -302,6 +302,20 @@ leasing → `2202`, sesuai deskripsi akun COA. Akun baru `1206 - Piutang Karyawa
 `node tools/migrasi-kategori-cashflow.mjs --file data/lamankeungan.json` (atau
 `--to supabase --apply`) menjalankan migrasi kategori pada data yang sudah ada;
 tanpa `--apply` hanya menampilkan rencana perubahan.
+
+**Pihak otomatis dari keterangan**: nama orang di keterangan cashflow dicocokkan
+dengan daftar nama dikenal di `lib/pihak-cashflow.mjs` (Andi, Ridwan, Kondang,
+Gugum, Diande, Yosep, Agus, Nilo, Panji, Fahri, Rinto, Merta, Edho Sirait;
+variasi ejaan seperti `Gum` = Gugum, `Pandji` = Panji, `Diane` = Diande) dan
+dengan nama yang sudah ada di master Pihak. Pihak yang belum ada dibuat di
+master (jenis mengikuti daftar, umumnya Karyawan), lalu transaksi cashflow yang
+belum punya pihak diisi otomatis: uang keluar → peran *penerima*, uang masuk →
+peran *pic*. Pihak yang sudah dipilih manual tidak ditimpa; bila satu keterangan
+menyebut dua nama, dipakai nama yang paling awal muncul. Migrasi berjalan
+idempoten saat data dimuat. `node tools/migrasi-pihak-cashflow.mjs --file
+data/lamankeungan.json` (atau `--to supabase --apply`) menjalankan migrasi pada
+data yang sudah ada; tanpa `--apply` hanya menampilkan rencana perubahan.
+`node tools/calon-pihak.mjs` mencetak calon nama baru dari uraian.
 
 **Ekspor Excel** di setiap layar menghasilkan berkas `.xlsx` asli dengan kop
 PT. Diande Putra Mandiri, judul laporan, tabel berwarna, filter otomatis,
@@ -374,6 +388,7 @@ web/
 │   ├── store.mjs         # penyimpanan JSON + validasi
 │   ├── coa-akun.mjs      # daftar akun COA + deskripsinya
 │   ├── kategori-coa.mjs  # aturan kategori cashflow dari keterangan + migrasi
+│   ├── pihak-cashflow.mjs # pihak otomatis dari keterangan cashflow + migrasi
 │   └── xlsx.mjs          # penulis .xlsx tanpa dependensi
 ├── data/
 │   ├── seed.json         # data awal (cadangan produksi, ikut di-commit)
@@ -382,6 +397,7 @@ web/
 │   ├── backup.mjs        # tarik data live ke backup/*.json
 │   ├── restore.mjs       # pulihkan cadangan ke berkas lokal atau Supabase
 │   ├── migrasi-kategori-cashflow.mjs # petakan kategori cashflow lama ke kategori COA
+│   ├── migrasi-pihak-cashflow.mjs # buat pihak + isi pihak cashflow dari keterangan
 │   ├── uji-admin-proyek.mjs # uji peran admin proyek di server lokal sementara
 │   └── jadwalkan-backup.sh # pasang timer systemd/cron cadangan harian
 ├── backup/               # hasil cadangan (diabaikan Git)
