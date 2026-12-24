@@ -1856,10 +1856,15 @@ function openJournalDetail(journalId) {
   const body = `
     <div class="journal-detail">
       <div class="journal-detail-actions">
-        <button type="button" class="btn small" id="journal-detail-edit">Ubah</button>
-        <button type="button" class="btn small danger" id="journal-detail-delete">Hapus</button>
+        ${row.src_type
+          ? ""
+          : `<button type="button" class="btn small" id="journal-detail-edit">Ubah</button>
+             <button type="button" class="btn small danger" id="journal-detail-delete">Hapus</button>`}
         <button type="button" class="btn small" id="journal-detail-print">Print</button>
       </div>
+      ${row.src_type
+        ? `<p class="modal-text">Jurnal otomatis mengikuti transaksi. Ubah atau hapus transaksinya, lalu jurnal ikut berubah.</p>`
+        : ""}
       <div class="journal-detail-meta">
         <div><span>Tanggal</span><strong>${esc(fmtDate(row.date))}</strong></div>
         <div><span>No. Bukti</span><strong>${esc(row.ref || "—")}</strong></div>
@@ -1899,11 +1904,11 @@ function openJournalDetail(journalId) {
   });
   form.classList.add("modal-card-wide");
   form.querySelector("[data-cancel]").hidden = true;
-  form.querySelector("#journal-detail-edit").addEventListener("click", () => {
+  form.querySelector("#journal-detail-edit")?.addEventListener("click", () => {
     modal.close();
     openJournalModal(row.id);
   });
-  form.querySelector("#journal-detail-delete").addEventListener("click", async () => {
+  form.querySelector("#journal-detail-delete")?.addEventListener("click", async () => {
     modal.close();
     const yes = await askConfirm({
       title: "Hapus jurnal",
