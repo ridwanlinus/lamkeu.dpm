@@ -1536,20 +1536,19 @@ function cashCodeFilterRows(rows) {
 
 function cashCodeRowsHtml(rows) {
   if (!rows.length) {
-    return `<tr><td colspan="10"><p class="empty">Belum ada transaksi untuk kode kas ini pada filter yang dipilih.</p></td></tr>`;
+    return `<tr><td colspan="9"><p class="empty">Belum ada transaksi untuk kode kas ini pada filter yang dipilih.</p></td></tr>`;
   }
   return rows
     .map(
       (row) => `<tr>
-        <td>${fmtDate(row.date)}</td>
-        <td><span class="chip${row.source === "project" ? " gray" : ""}">${row.source === "project" ? "Proyek" : "Cashflow"}</span></td>
-        <td>${esc(row.project_code || "—")}</td>
-        <td>${esc(row.category)}</td>
-        <td>${esc(row.description)}</td>
-        <td${partyById(row.party_id) ? ` title="${esc(partyRoleLabel(row.party_role))}"` : ""}>${esc(partyName(row.party_id))}</td>
-        <td><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
+        <td class="nowrap">${fmtDate(row.date)}</td>
+        <td class="nowrap"><span class="chip${row.source === "project" ? " gray" : ""}">${row.source === "project" ? "Proyek" : "Cashflow"}</span></td>
+        <td class="nowrap">${esc(row.project_code || "—")}</td>
+        <td class="col-category"><span class="clip" title="${esc(row.category)}">${esc(row.category)}</span></td>
+        <td class="col-desc"><span class="clip" title="${esc(row.description)}">${esc(row.description)}</span></td>
+        <td class="nowrap"${partyById(row.party_id) ? ` title="${esc(partyRoleLabel(row.party_role))}"` : ""}>${esc(partyName(row.party_id))}</td>
+        <td class="nowrap"><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
         <td class="num amount ${row.kind === "masuk" ? "pos" : "neg"}">${rp(row.kind === "masuk" ? row.amount : -row.amount)}</td>
-        <td>${esc(row.ref || "—")}</td>
         <td class="num"><button type="button" class="btn small" data-action="${row.source === "project" ? "edit-transaction" : "cashflow-edit"}" data-id="${row.id}" title="Ubah transaksi">Ubah</button></td>
       </tr>`,
     )
@@ -1586,7 +1585,7 @@ function cashCodeKpisHtml(rows, code) {
   return `
     ${kpi("Uang masuk", rp(totals.masuk), `${cashCodePeriodLabel()} · ${rows.length} transaksi`)}
     ${kpi("Uang keluar", rp(totals.keluar), cashCodePeriodLabel())}
-    ${kpi("Saldo kode kas", rp(totals.saldo), `Saldo awal ${rp(totals.opening)} + masuk − keluar`, totals.saldo < 0 ? "neg" : "pos")}
+    ${kpi("Saldo kode kas", rp(totals.saldo), `Saldo awal ${rp(totals.opening)}`, totals.saldo < 0 ? "neg" : "pos")}
     ${kpi("Transaksi tercatat", rows.length, totals.last ? `Terakhir ${fmtDate(totals.last)}` : "Belum ada transaksi", rows.length ? "" : "muted")}`;
 }
 
@@ -1615,10 +1614,10 @@ function cashCodeView() {
     </div>
   </header>
 
-  <section class="kpis" id="cash-code-kpis">${cashCodeKpisHtml(rows, code)}</section>
+  <section class="kpis compact" id="cash-code-kpis">${cashCodeKpisHtml(rows, code)}</section>
 
-  <article class="card">
-    <div class="filters">
+  <article class="card card-tight">
+    <div class="filters compact">
       <select data-action="cash-code-kind" aria-label="Filter jenis">
         <option value="">Semua jenis</option>
         <option value="masuk"${ui.cashCodeView.kind === "masuk" ? " selected" : ""}>Masuk</option>
@@ -1627,15 +1626,16 @@ function cashCodeView() {
       <select data-action="cash-code-period" aria-label="Filter periode">${periodOptions(ui.cashCodeView.period)}</select>
       <label class="date-field"><span>Dari</span><input type="date" data-action="cash-code-date-from" aria-label="Dari tanggal" value="${esc(ui.cashCodeView.dateFrom)}"></label>
       <label class="date-field"><span>Sampai</span><input type="date" data-action="cash-code-date-to" aria-label="Sampai tanggal" value="${esc(ui.cashCodeView.dateTo)}"></label>
-      <input class="search" id="cash-code-search" type="search" placeholder="Cari kategori, keterangan, proyek, atau referensi…" value="${esc(ui.cashCodeView.search)}">
+      <input class="search" id="cash-code-search" type="search" placeholder="Cari kategori, keterangan, proyek…" value="${esc(ui.cashCodeView.search)}">
       <button class="btn" data-action="cash-code-reset">Reset</button>
     </div>
   </article>
 
-  <article class="card" style="padding-top:10px">
+  <article class="card card-table">
     <div class="table-wrap">
-      <table>
-        <thead><tr><th>Tanggal</th><th>Sumber</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Pihak</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
+      <table class="cash-code-table">
+        <colgroup><col style="width:100px"><col style="width:86px"><col style="width:74px"><col><col><col style="width:64px"><col style="width:86px"><col style="width:118px"><col style="width:72px"></colgroup>
+        <thead><tr><th>Tanggal</th><th>Sumber</th><th>Proyek</th><th>Kategori</th><th>Keterangan</th><th>Pihak</th><th>Jenis</th><th class="num">Nominal</th><th class="num">Aksi</th></tr></thead>
         <tbody id="cash-code-body">${cashCodeRowsHtml(rows)}</tbody>
       </table>
     </div>
