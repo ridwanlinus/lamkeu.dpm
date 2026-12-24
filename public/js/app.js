@@ -108,6 +108,8 @@ const ui = {
   partySelected: null,
   assets: { category: "", status: "", search: "", selected: null },
   cashCodeSelected: null,
+  /* Buku kas khusus satu kode kas: #/cash-code/<id>. */
+  cashCodeView: { id: null, kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null },
 };
 
 async function api(path, { method = "GET", body } = {}) {
@@ -1432,7 +1434,7 @@ function cashCodesView() {
                     <td class="num">${rp(total.debit)}</td>
                     <td class="num">${rp(total.kredit)}</td>
                     <td class="num">${rp(total.saldo)}</td>
-                    <td class="num"><button type="button" class="btn small" data-action="cash-code-open" data-id="${row.id}" title="Lihat transaksi kode kas ini di Cashflow">Lihat transaksi</button></td>
+                    <td class="num"><button type="button" class="btn small" data-action="cash-code-open" data-id="${row.id}" title="Buka buku kas khusus kode kas ini">Lihat transaksi</button></td>
                   </tr>`;
                 })
                 .join("")
@@ -1443,6 +1445,215 @@ function cashCodesView() {
   </article>
 
   <p class="ledger-foot"><span class="summary">${rows.length} kode kas</span></p>`;
+}
+
+/* ------------------------------------------- buku kas khusus satu kode kas */
+
+function activeCashCode() {
+  return (db.cash_codes || []).find((row) => row.id === Number(ui.cashCodeView.id)) || null;
+}
+
+/*
+ * Semua transaksi milik satu kode kas: cashflow perusahaan + transaksi proyek
+ * yang tidak tertaut cashflow (transaksi proyek yang tertaut sudah ada di
+ * cashflow, jadi tidak dihitung dua kali).
+ */
+function cashCodeSourceRows(code) {
+  const key = String(code || "").toLowerCase();
+  const rows = [];
+  for (const row of db.cashflow || []) {
+    if (String(row.cash_code || "").toLowerCase() !== key) continue;
+    rows.push({
+      source: "cashflow",
+      id: row.id,
+      date: row.date,
+      kind: row.kind === "masuk" ? "masuk" : "keluar",
+      project_code: row.project_code || "",
+      category: row.category || "Lainnya",
+      description: row.description || "—",
+      party_id: row.party_id || 0,
+      party_role: row.party_role || "",
+      ref: row.ref || "",
+      amount: Number(row.amount) || 0,
+      sort: Number(row.order ?? row.id),
+    });
+  }
+  for (const trx of db.transactions || []) {
+    if (trx.cashflow_id) continue;
+    if (String(trx.cash_code || "").toLowerCase() !== key) continue;
+    const project = projectById(trx.project_id);
+    const category = categoryById(trx.category_id);
+    rows.push({
+      source: "project",
+      id: trx.id,
+      date: trx.date,
+      kind: trx.kind === "pemasukan" ? "masuk" : "keluar",
+      project_code: trx.project_code || shortProjectCode(project) || "",
+      category: category ? category.name : "Lainnya",
+      description: trx.description || "—",
+      party_id: 0,
+      party_role: "",
+      ref: trx.ref || "",
+      amount: Number(trx.amount) || 0,
+      sort: Number(trx.id),
+    });
+  }
+  return rows.sort((a, b) => (a.date === b.date ? b.sort - a.sort : a.date < b.date ? 1 : -1));
+}
+
+function cashCodeViewHasCustomRange() {
+  return Boolean(ui.cashCodeView.dateFrom || ui.cashCodeView.dateTo);
+}
+
+function cashCodePeriodLabel() {
+  const { dateFrom, dateTo } = ui.cashCodeView;
+  if (dateFrom && dateTo) return `${fmtDate(dateFrom)} – ${fmtDate(dateTo)}`;
+  if (dateFrom) return `Sejak ${fmtDate(dateFrom)}`;
+  if (dateTo) return `Sampai ${fmtDate(dateTo)}`;
+  return periodLabel(ui.cashCodeView.period);
+}
+
+function cashCodeFilterRows(rows) {
+  const view = ui.cashCodeView;
+  const period = cashCodeViewHasCustomRange() ? "all" : view.period;
+  const needle = String(view.search || "").trim().toLowerCase();
+  return rows.filter((row) => {
+    if (view.kind && row.kind !== view.kind) return false;
+    if (!inPeriod(row.date, period)) return false;
+    if (view.dateFrom && row.date < view.dateFrom) return false;
+    if (view.dateTo && row.date > view.dateTo) return false;
+    if (!needle) return true;
+    return [
+      row.category,
+      row.project_code,
+      row.description,
+      row.ref,
+      partyById(row.party_id)?.name,
+      row.source === "project" ? "proyek" : "cashflow",
+    ].some((value) => String(value || "").toLowerCase().includes(needle));
+  });
+}
+
+function cashCodeRowsHtml(rows) {
+  if (!rows.length) {
+    return `<tr><td colspan="10"><p class="empty">Belum ada transaksi untuk kode kas ini pada filter yang dipilih.</p></td></tr>`;
+  }
+  return rows
+    .map(
+      (row) => `<tr>
+        <td>${fmtDate(row.date)}</td>
+        <td><span class="chip${row.source === "project" ? " gray" : ""}">${row.source === "project" ? "Proyek" : "Cashflow"}</span></td>
+        <td>${esc(row.project_code || "—")}</td>
+        <td>${esc(row.category)}</td>
+        <td>${esc(row.description)}</td>
+        <td${partyById(row.party_id) ? ` title="${esc(partyRoleLabel(row.party_role))}"` : ""}>${esc(partyName(row.party_id))}</td>
+        <td><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
+        <td class="num amount ${row.kind === "masuk" ? "pos" : "neg"}">${rp(row.kind === "masuk" ? row.amount : -row.amount)}</td>
+        <td>${esc(row.ref || "—")}</td>
+        <td class="num"><button type="button" class="btn small" data-action="${row.source === "project" ? "edit-transaction" : "cashflow-edit"}" data-id="${row.id}" title="Ubah transaksi">Ubah</button></td>
+      </tr>`,
+    )
+    .join("");
+}
+
+function cashCodeSummary(rows) {
+  const masuk = rows.filter((row) => row.kind === "masuk").reduce((sum, row) => sum + row.amount, 0);
+  const keluar = rows.filter((row) => row.kind === "keluar").reduce((sum, row) => sum + row.amount, 0);
+  return `${rows.length} transaksi · Masuk ${rp(masuk)} · Keluar ${rp(keluar)} · Selisih ${rp(masuk - keluar)} (${cashCodePeriodLabel()})`;
+}
+
+function cashCodeTotals(rows, code) {
+  const all = cashCodeSourceRows(code.code);
+  const sum = (list, kind) => list.filter((row) => row.kind === kind).reduce((total, row) => total + row.amount, 0);
+  const opening = Number(code.opening_balance) || 0;
+  const allMasuk = sum(all, "masuk");
+  const allKeluar = sum(all, "keluar");
+  const dates = all.map((row) => row.date).filter(Boolean).sort();
+  return {
+    masuk: sum(rows, "masuk"),
+    keluar: sum(rows, "keluar"),
+    opening,
+    allMasuk,
+    allKeluar,
+    saldo: opening + allMasuk - allKeluar,
+    first: dates[0] || null,
+    last: dates.at(-1) || null,
+  };
+}
+
+function cashCodeKpisHtml(rows, code) {
+  const totals = cashCodeTotals(rows, code);
+  return `
+    ${kpi("Uang masuk", rp(totals.masuk), `${cashCodePeriodLabel()} · ${rows.length} transaksi`)}
+    ${kpi("Uang keluar", rp(totals.keluar), cashCodePeriodLabel())}
+    ${kpi("Saldo kode kas", rp(totals.saldo), `Saldo awal ${rp(totals.opening)} + masuk − keluar`, totals.saldo < 0 ? "neg" : "pos")}
+    ${kpi("Transaksi tercatat", rows.length, totals.last ? `Terakhir ${fmtDate(totals.last)}` : "Belum ada transaksi", rows.length ? "" : "muted")}`;
+}
+
+function cashCodeView() {
+  const code = activeCashCode();
+  if (!code) {
+    return `
+  <header class="page-head">
+    <div><h1>Buku Kas Kode Kas</h1><p>Kode kas tidak ditemukan. Pilih kode kas dari daftar Kode Kas.</p></div>
+    <div class="head-actions"><button class="btn" data-action="cash-code-back">← Semua kode kas</button></div>
+  </header>`;
+  }
+  const all = cashCodeSourceRows(code.code);
+  const rows = cashCodeFilterRows(all);
+  const title = kasCodeTitle(code.code);
+  return `
+  <header class="page-head">
+    <div>
+      <h1>Buku Kas ${esc(code.code)}</h1>
+      <p>${title ? `${esc(title)} · ` : ""}Semua transaksi dengan kode kas ini — cashflow perusahaan dan transaksi proyek</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn" data-action="cash-code-back">← Semua kode kas</button>
+      <button class="btn" data-action="export-cash-code">Ekspor Excel</button>
+      <button class="btn primary" data-action="cash-code-new">+ Transaksi</button>
+    </div>
+  </header>
+
+  <section class="kpis" id="cash-code-kpis">${cashCodeKpisHtml(rows, code)}</section>
+
+  <article class="card">
+    <div class="filters">
+      <select data-action="cash-code-kind" aria-label="Filter jenis">
+        <option value="">Semua jenis</option>
+        <option value="masuk"${ui.cashCodeView.kind === "masuk" ? " selected" : ""}>Masuk</option>
+        <option value="keluar"${ui.cashCodeView.kind === "keluar" ? " selected" : ""}>Keluar</option>
+      </select>
+      <select data-action="cash-code-period" aria-label="Filter periode">${periodOptions(ui.cashCodeView.period)}</select>
+      <label class="date-field"><span>Dari</span><input type="date" data-action="cash-code-date-from" aria-label="Dari tanggal" value="${esc(ui.cashCodeView.dateFrom)}"></label>
+      <label class="date-field"><span>Sampai</span><input type="date" data-action="cash-code-date-to" aria-label="Sampai tanggal" value="${esc(ui.cashCodeView.dateTo)}"></label>
+      <input class="search" id="cash-code-search" type="search" placeholder="Cari kategori, keterangan, proyek, atau referensi…" value="${esc(ui.cashCodeView.search)}">
+      <button class="btn" data-action="cash-code-reset">Reset</button>
+    </div>
+  </article>
+
+  <article class="card" style="padding-top:10px">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tanggal</th><th>Sumber</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Pihak</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
+        <tbody id="cash-code-body">${cashCodeRowsHtml(rows)}</tbody>
+      </table>
+    </div>
+  </article>
+
+  <p class="ledger-foot"><span class="summary" id="cash-code-summary">${cashCodeSummary(rows)}</span></p>`;
+}
+
+function renderCashCodeRows() {
+  const body = document.getElementById("cash-code-body");
+  const code = activeCashCode();
+  if (!body || !code) return render();
+  const rows = cashCodeFilterRows(cashCodeSourceRows(code.code));
+  body.innerHTML = cashCodeRowsHtml(rows);
+  const kpis = document.getElementById("cash-code-kpis");
+  if (kpis) kpis.innerHTML = cashCodeKpisHtml(rows, code);
+  const summary = document.getElementById("cash-code-summary");
+  if (summary) summary.textContent = cashCodeSummary(rows);
 }
 
 function openCashCodeModal(cashCodeId = null) {
@@ -2157,6 +2368,7 @@ const VIEWS = {
   projects: projectsView,
   categories: categoriesView,
   "cash-codes": cashCodesView,
+  "cash-code": cashCodeView,
   parties: partiesView,
   journals: journalView,
   cashflow: cashflowView,
@@ -2440,7 +2652,7 @@ function openCategoryModal(categoryId = null) {
   });
 }
 
-function openCashflowModal(cashflowId = null) {
+function openCashflowModal(cashflowId = null, preset = {}) {
   const row = cashflowId ? (db.cashflow || []).find((item) => item.id === Number(cashflowId)) : null;
   const kind = row?.kind ?? "masuk";
   const projectCodes = [
@@ -2466,7 +2678,7 @@ function openCashflowModal(cashflowId = null) {
     list
       .map((name) => `<option value="${esc(name)}"${selectedCategory === name ? " selected" : ""}>${esc(name)}</option>`)
       .join("");
-  const selectedCashCode = String(row?.cash_code || "").toUpperCase();
+  const selectedCashCode = String(row?.cash_code || preset?.cashCode || "").toUpperCase();
   const cashCodes = [...new Set([...cashflowCashCodes(), ...(selectedCashCode ? [selectedCashCode] : [])])];
   const selectedProject = String(row?.project_code || "").toUpperCase();
   const selectedParty = row?.party_id ? Number(row.party_id) : "";
@@ -2868,6 +3080,42 @@ async function exportCashflow() {
   });
 }
 
+async function exportCashCode() {
+  const code = activeCashCode();
+  if (!code) return toast("Kode kas tidak ditemukan.", "error");
+  const rows = cashCodeFilterRows(cashCodeSourceRows(code.code));
+  const totals = cashCodeTotals(rows, code);
+  const title = kasCodeTitle(code.code);
+  const range = cashCodeViewHasCustomRange()
+    ? `${ui.cashCodeView.dateFrom || "awal"}-sd-${ui.cashCodeView.dateTo || "akhir"}`
+    : ui.cashCodeView.period;
+  await exportReport({
+    filename: `LamanKeuangan-Kode-Kas-${slug(code.code)}-${range}`,
+    sheetTitle: `Buku Kas ${code.code}`,
+    title: `Buku Kas ${code.code}${title ? ` — ${title}` : ""} — ${cashCodePeriodLabel()}`,
+    meta: `PT. Diande Putra Mandiri · Kode kas ${code.code}${title ? ` (${title})` : ""} · Periode: ${cashCodePeriodLabel()}`,
+    headers: ["Tanggal", "Sumber", "Kode Proyek", "Kategori", "Keterangan", "Pihak", "Jenis", "Nominal", "Referensi"],
+    rows: rows.map((row) => [
+      fmtDate(row.date),
+      row.source === "project" ? "Proyek" : "Cashflow",
+      row.project_code || "",
+      row.category,
+      row.description,
+      row.source === "project" ? "" : partyById(row.party_id) ? partyName(row.party_id) : "",
+      cashflowKindLabel(row.kind),
+      row.amount,
+      row.ref || "",
+    ]),
+    summary: [
+      ["Saldo awal", totals.opening],
+      ["Total uang masuk", totals.masuk],
+      ["Total uang keluar", totals.keluar],
+      ["Saldo kode kas", totals.saldo],
+    ],
+    moneyCols: [7],
+  });
+}
+
 /* -------------------------------------------------------------------- toast */
 
 let toastTimer = null;
@@ -2887,7 +3135,8 @@ function render() {
   document.getElementById("view").innerHTML = VIEWS[ui.view]();
   document.querySelectorAll(".nav a").forEach((link) => {
     link.hidden = isProjectAdmin() && !PROJECT_ADMIN_VIEWS.has(link.dataset.route);
-    link.classList.toggle("active", link.dataset.route === ui.view);
+    const route = link.dataset.route;
+    link.classList.toggle("active", route === ui.view || (ui.view === "cash-code" && route === "cash-codes"));
   });
   document.getElementById("stat-count").textContent = num(db.transactions.length);
   const limit = me && me.role !== "owner" && Number(me.maxProjects) > 0 ? ` / ${me.maxProjects}` : "";
@@ -3254,11 +3503,29 @@ async function handleAction(action, element) {
     case "cash-code-open": {
       const row = (db.cash_codes || []).find((item) => item.id === id);
       if (!row) return undefined;
-      Object.assign(ui.cashflow, { kind: "", projectCode: "", cashCode: String(row.code).toUpperCase(), partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
-      if (location.hash === "#/cashflow") return render();
-      location.hash = "#/cashflow";
+      Object.assign(ui.cashCodeView, { id: row.id, kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
+      const target = `#/cash-code/${row.id}`;
+      if (location.hash === target) return render();
+      location.hash = target;
       return undefined;
     }
+
+    case "cash-code-back":
+      location.hash = "#/cash-codes";
+      return undefined;
+
+    case "cash-code-reset":
+      Object.assign(ui.cashCodeView, { kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
+      return render();
+
+    case "cash-code-new": {
+      const code = activeCashCode();
+      if (!code) return undefined;
+      return openCashflowModal(null, { cashCode: code.code });
+    }
+
+    case "export-cash-code":
+      return exportCashCode();
 
     case "party-open": {
       const party = partyById(id);
@@ -3419,6 +3686,31 @@ document.addEventListener("change", (event) => {
     ui.ledger.selected = null;
     return renderLedgerRows();
   }
+  if (action === "cash-code-kind") {
+    ui.cashCodeView.kind = element.value;
+    return render();
+  }
+  if (action === "cash-code-period") {
+    ui.cashCodeView.period = element.value;
+    ui.cashCodeView.dateFrom = "";
+    ui.cashCodeView.dateTo = "";
+    return render();
+  }
+  if (action === "cash-code-date-from" || action === "cash-code-date-to") {
+    ui.cashCodeView[action === "cash-code-date-from" ? "dateFrom" : "dateTo"] = element.value;
+    if (ui.cashCodeView.dateFrom && ui.cashCodeView.dateTo && ui.cashCodeView.dateFrom > ui.cashCodeView.dateTo) {
+      ui.cashCodeView.dateFrom = element.value < ui.cashCodeView.dateTo ? element.value : "";
+      ui.cashCodeView.dateTo = element.value < ui.cashCodeView.dateTo ? ui.cashCodeView.dateTo : element.value;
+      const fromInput = document.querySelector('[data-action="cash-code-date-from"]');
+      const toInput = document.querySelector('[data-action="cash-code-date-to"]');
+      if (fromInput) fromInput.value = ui.cashCodeView.dateFrom;
+      if (toInput) toInput.value = ui.cashCodeView.dateTo;
+    }
+    ui.cashCodeView.period = "all";
+    const periodSelect = document.querySelector('[data-action="cash-code-period"]');
+    if (periodSelect) periodSelect.value = "all";
+    return render();
+  }
   if (action === "cashflow-kind") {
     ui.cashflow.kind = element.value;
     ui.cashflow.selected = null;
@@ -3486,6 +3778,10 @@ document.addEventListener("input", (event) => {
   if (element.id === "cashflow-search") {
     ui.cashflow.search = element.value;
     renderCashflowRows();
+  }
+  if (element.id === "cash-code-search") {
+    ui.cashCodeView.search = element.value;
+    renderCashCodeRows();
   }
   if (element.id === "asset-search") {
     ui.assets.search = element.value;
@@ -3581,6 +3877,11 @@ function routeFromHash(autoOpenGroups = false) {
   }
   if (ui.view === "cash-codes") {
     ui.cashCodeSelected = null;
+  }
+  if (ui.view === "cash-code") {
+    const codeId = Number(parts[1]);
+    ui.cashCodeView.id = codeId && (db.cash_codes || []).some((row) => row.id === codeId) ? codeId : null;
+    ui.cashCodeView.selected = null;
   }
   if (ui.view === "parties") {
     ui.partySelected = null;
