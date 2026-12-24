@@ -67,7 +67,16 @@ h1, h2, h3, p { margin: 0; }
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
 }
+.sidebar::-webkit-scrollbar { width: 6px; }
+.sidebar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.22); border-radius: 3px; }
+.sidebar::-webkit-scrollbar-track { background: transparent; }
 
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand-logo {
@@ -137,6 +146,9 @@ h1, h2, h3, p { margin: 0; }
   font-size: 14px;
   font-weight: 400;
   letter-spacing: -0.224px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: background 0.15s, color 0.15s, transform 0.12s;
 }
 .nav a:hover { background: rgba(255, 255, 255, 0.12); }
@@ -615,7 +627,7 @@ tr.selected:hover td { background: #dcebff; }
 
 .side-user {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 10px;
   padding: 12px;
   border: 1px solid rgba(255, 255, 255, 0.16);
@@ -623,18 +635,37 @@ tr.selected:hover td { background: #dcebff; }
   background: var(--ink);
 }
 .side-user[hidden] { display: none; }
-.side-user-info { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.side-user-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.side-user-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 1 auto; }
 .side-user-info strong {
   color: #ffffff;
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.side-user-info small { color: #a1a1a6; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-user .btn.small { padding: 6px 12px; font-size: 12px; flex: 0 0 auto; background: transparent; border-color: rgba(255, 255, 255, 0.32); color: #ffffff; }
-.side-user .btn.small:hover { background: rgba(255, 255, 255, 0.12); }
+.side-user-info small { color: #a1a1a6; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+.side-user .btn.small {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #ffffff;
+}
+.side-user .btn.small:hover { background: rgba(255, 255, 255, 0.16); }
+
+/* Mobile: kartu akun satu baris penuh di bawah menu. Diletakkan setelah aturan dasar
+   .side-user agar menang urutan sumber. */
+@media (max-width: 860px) {
+  .side-user { flex-direction: row; align-items: center; flex: 1 0 100%; order: 3; }
+  .side-user-top { flex: 1 1 auto; }
+  .side-user .btn.small { width: auto; flex: 0 0 auto; }
+  .side-user-info small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
 .actions-cell { display: flex; gap: 8px; justify-content: flex-end; }
 
 .role-chip {
