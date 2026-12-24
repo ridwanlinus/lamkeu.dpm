@@ -291,7 +291,7 @@ form cashflow diisi, keterangan dicocokkan dengan deskripsi akun COA di
 `lib/coa-akun.mjs` lalu kategori terpilih otomatis (bisa diubah manual atau
 dikosongkan agar otomatis lagi). Server juga menentukan kategori saat kategori
 dikosongkan, dan data lama ber-kategori teks bebas dipetakan ulang sekali saat
-data dimuat. Contoh aturan: bensin/solar/oli → `5402`, konsumsi/makan/rokok →
+data dimuat lalu hasilnya disimpan otomatis (migrasi idempoten). Contoh aturan: bensin/solar/oli → `5402`, konsumsi/makan/rokok →
 `6199` (kantor/KTR) atau `5508` (proyek), kasbon karyawan → `1206`, ATK/cetak/P3K
 → `6104`, e-toll/ongkir/grab proyek → `5501`, parkir/grab kantor → `6199`,
 token/listrik/pulsa → `6103`, sewa kos → `6102`, setoran modal/penerimaan dari
