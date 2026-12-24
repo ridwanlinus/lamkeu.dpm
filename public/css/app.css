@@ -667,6 +667,7 @@ tr.selected:hover td { background: #dcebff; }
   .side-user-info small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 .actions-cell { display: flex; gap: 8px; justify-content: flex-end; }
+.field-note { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.35; letter-spacing: -0.12px; }
 
 .role-chip {
   display: inline-block;

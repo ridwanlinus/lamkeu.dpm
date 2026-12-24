@@ -270,7 +270,7 @@ proyek).
 | **Buku Kas Proyek** | Buku kas gabungan atau khusus satu proyek, filter proyek/kategori/jenis/periode/pencarian, tambah/ubah/hapus transaksi. Kolomnya sejajar dengan Cashflow Perusahaan: Tanggal, Kode Kas (kosong sampai diisi), Kode Proyek (kode pendek proyek, mis. `BPK` dari `PRO-BPK`), Kategori, Keterangan, Jenis, Nominal, Referensi. Hanya entri yang kode proyeknya sama dengan kode pendek proyek yang terpilih yang ditampilkan, plus entri yang kolom Kode Proyek kosong. Kode lain diabaikan, sehingga entri yang sudah diubah kodenya tidak lagi muncul di buku kas proyek itu. |
 | **Master Proyek** | CRUD proyek: kode, nama, klien, lokasi, anggaran, periode, status, catatan |
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total. Kategori bawaan mengikuti COA umum (akun pendapatan & beban, mis. `5402 - Biaya Bahan Bakar & Pelumas`); ekspor Buku Kas COA membaca kode 4 digit di awal nama kategori |
-| **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/kode proyek/kode kas/pihak/periode/pencarian, CRUD, ekspor. KPI, grafik, tabel, dan ekspor mengikuti semua filter aktif. Kolom **Kode Kas** (mis. `KTR` = Kantor Utama) dan **Pihak** (penerima/vendor atau PIC) wajib dipilih dari master; kode proyek opsional dan harus ada di Master Proyek. Kolom **Kategori (COA)** memakai master Kategori ditambah kategori lama. Data lama yang menulis kode dalam tanda kurung, mis. `(KTR)`, diisi otomatis ke kolom Kode Kas saat data dimuat; `node tools/calon-pihak.mjs` mencetak calon nama pihak dari uraian lama. |
+| **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/kode proyek/kode kas/pihak/periode/pencarian, CRUD, ekspor. KPI, grafik, tabel, dan ekspor mengikuti semua filter aktif. Kolom **Kode Kas** (mis. `KTR` = Kantor Utama) dan **Pihak** (penerima/vendor atau PIC) wajib dipilih dari master; kode proyek opsional dan harus ada di Master Proyek. Kolom **Kategori (COA)** ditentukan otomatis dari keterangan (lihat bagian *Kategori otomatis dari keterangan*). Data lama yang menulis kode dalam tanda kurung, mis. `(KTR)`, diisi otomatis ke kolom Kode Kas saat data dimuat; `node tools/calon-pihak.mjs` mencetak calon nama pihak dari uraian lama. |
 | **Pihak** | Master pihak (karyawan, vendor, penerima, lainnya) dengan jumlah transaksi, total cash out, dan total cash in per pihak; tombol **Lihat transaksi** membuka Cashflow dengan filter pihak tersebut. Dipakai untuk menjawab pertanyaan seperti "pengeluaran Pak Yosep". |
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
 | **Jurnal** | Jurnal umum perusahaan (grup Perusahaan): entri tanggal, no. bukti otomatis (`JU-001`), keterangan, dan baris akun COA dengan debit/kredit; total debit wajib sama dengan total kredit; CRUD. |
@@ -280,12 +280,28 @@ proyek).
 punya kode proyek (mis. `BPK`) otomatis dicatat juga di Buku Kas Proyek proyek
 itu (ditautkan lewat `cashflow_id`). Tambah/ubah/hapus di cashflow ikut mengubah
 transaksi proyek; ubah/hapus transaksi proyek hasil sinkron ikut mengubah/menghapus
-transaksi cashflow asalnya. Kategori bebas cashflow dipetakan ke akun COA
-(mis. BBM → `5402`, Upah/Kasbon → `5201`, ATK/P3K → `6104`, Transportasi/Logistik
-→ `5501`, lainnya → `5508` pengeluaran / `4103` pemasukan). Kode proyek yang
-tidak cocok dengan proyek mana pun (mis. `KTR`) dilewati. Tombol **Sinkron ke
-Proyek** di halaman cashflow menyinkronkan data lama; setara dengan
-`POST /api/cashflow/sync`.
+transaksi cashflow asalnya. Kategori cashflow berbasis COA (lihat bagian
+*Kategori otomatis dari keterangan*). Kode proyek yang tidak cocok dengan
+proyek mana pun (mis. `KTR`) dilewati. Tombol **Sinkron ke Proyek** di halaman
+cashflow menyinkronkan data lama; setara dengan `POST /api/cashflow/sync`.
+
+**Kategori otomatis dari keterangan**: kategori cashflow memakai akun COA
+berformat `KODE - Nama Akun` (mis. `5402 - Biaya Bahan Bakar & Pelumas`). Saat
+form cashflow diisi, keterangan dicocokkan dengan deskripsi akun COA di
+`lib/coa-akun.mjs` lalu kategori terpilih otomatis (bisa diubah manual atau
+dikosongkan agar otomatis lagi). Server juga menentukan kategori saat kategori
+dikosongkan, dan data lama ber-kategori teks bebas dipetakan ulang sekali saat
+data dimuat. Contoh aturan: bensin/solar/oli → `5402`, konsumsi/makan/rokok →
+`6199` (kantor/KTR) atau `5508` (proyek), kasbon karyawan → `1206`, ATK/cetak/P3K
+→ `6104`, e-toll/ongkir/grab proyek → `5501`, parkir/grab kantor → `6199`,
+token/listrik/pulsa → `6103`, sewa kos → `6102`, setoran modal/penerimaan dari
+pemilik → `3101`, penjualan kursi → `7102`, beli kursi dagang → `1301`, cicilan
+leasing → `2202`, sesuai deskripsi akun COA. Akun baru `1206 - Piutang Karyawan
+(Kasbon)` ditambahkan ke COA, dan tujuh akun COA (`1103`, `1206`, `1301`, `1401`,
+`1405`, `2202`, `3101`) ditambahkan ke master kategori bila belum ada.
+`node tools/migrasi-kategori-cashflow.mjs --file data/lamankeungan.json` (atau
+`--to supabase --apply`) menjalankan migrasi kategori pada data yang sudah ada;
+tanpa `--apply` hanya menampilkan rencana perubahan.
 
 **Ekspor Excel** di setiap layar menghasilkan berkas `.xlsx` asli dengan kop
 PT. Diande Putra Mandiri, judul laporan, tabel berwarna, filter otomatis,
@@ -310,6 +326,7 @@ PUT    /api/transactions/:id    ubah transaksi proyek
 DELETE /api/transactions/:id    hapus transaksi proyek
 GET    /api/cashflow            transaksi cashflow perusahaan
 POST   /api/cashflow/sync       sinkronkan cashflow berkode proyek ke buku kas proyek
+POST   /api/cashflow/kategori   saran kategori COA dari keterangan (kind, description, project_code)
 POST   /api/journals            buat jurnal umum (baris debit/kredit harus seimbang)
 PUT    /api/journals/:id        ubah jurnal
 DELETE /api/journals/:id        hapus jurnal
@@ -355,6 +372,8 @@ web/
 ├── server.mjs            # server HTTP: API, berkas statis, ekspor
 ├── lib/
 │   ├── store.mjs         # penyimpanan JSON + validasi
+│   ├── coa-akun.mjs      # daftar akun COA + deskripsinya
+│   ├── kategori-coa.mjs  # aturan kategori cashflow dari keterangan + migrasi
 │   └── xlsx.mjs          # penulis .xlsx tanpa dependensi
 ├── data/
 │   ├── seed.json         # data awal (cadangan produksi, ikut di-commit)
@@ -362,6 +381,7 @@ web/
 ├── tools/
 │   ├── backup.mjs        # tarik data live ke backup/*.json
 │   ├── restore.mjs       # pulihkan cadangan ke berkas lokal atau Supabase
+│   ├── migrasi-kategori-cashflow.mjs # petakan kategori cashflow lama ke kategori COA
 │   ├── uji-admin-proyek.mjs # uji peran admin proyek di server lokal sementara
 │   └── jadwalkan-backup.sh # pasang timer systemd/cron cadangan harian
 ├── backup/               # hasil cadangan (diabaikan Git)

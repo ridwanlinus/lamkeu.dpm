@@ -2501,17 +2501,18 @@ function openCashflowModal(cashflowId = null) {
         </select>`)}
       </div>
       ${field("Kategori (COA)", `<select name="category" id="f-category">
-        <option value="">— Pilih kategori —</option>
+        <option value="">— Tentukan otomatis dari keterangan —</option>
         <optgroup label="Kategori COA — pengeluaran">${categoryOptions(masterOut)}</optgroup>
         <optgroup label="Kategori COA — pemasukan">${categoryOptions(masterIn)}</optgroup>
-        <optgroup label="Kategori lama">${categoryOptions(legacy)}</optgroup>
-      </select>`)}
+        ${legacy.length ? `<optgroup label="Kategori lama">${categoryOptions(legacy)}</optgroup>` : ""}
+      </select>
+      <small class="field-note" id="f-category-note">Kategori COA dipilih otomatis dari keterangan; bisa diubah manual.</small>`)}
       ${field("Nominal", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="${row ? num(row.amount) : ""}" placeholder="0">`)}
       ${field("Keterangan", textInput("description", row?.description ?? "", "Contoh: Pembayaran gaji staf kantor"))}
       ${field("No. referensi", textInput("ref", row?.ref ?? "", "Opsional — bukti kas / transfer"))}
     </div>`;
 
-  showModal({
+  const form = showModal({
     title: row ? "Ubah transaksi cashflow" : "Transaksi cashflow baru",
     subtitle:
       "Khusus kas perusahaan (bukan proyek). Nominal selalu positif; jenis menentukan arah cash in atau cash out. Kode kas dan pihak diambil dari master (menu Kode Kas dan Pihak).",
@@ -2533,7 +2534,9 @@ function openCashflowModal(cashflowId = null) {
       if (!payload.date) throw new Error("Tanggal wajib diisi.");
       if (!payload.cash_code) throw new Error("Pilih kode kas terlebih dahulu.");
       if (!payload.party_id) throw new Error("Pilih pihak terlebih dahulu. Tambah pihak di menu Pihak bila belum ada.");
-      if (!payload.category) throw new Error("Pilih kategori terlebih dahulu.");
+      if (!payload.description && !payload.category) {
+        throw new Error("Isi keterangan agar kategori COA bisa ditentukan.");
+      }
       if (payload.amount <= 0) throw new Error("Nominal harus lebih besar dari nol.");
       if (row) {
         await api(`/cashflow/${row.id}`, { method: "PUT", body: payload });
@@ -2543,6 +2546,60 @@ function openCashflowModal(cashflowId = null) {
       await reload();
       toast(row ? "Transaksi cashflow diperbarui." : `Transaksi ${cashflowKindLabel(payload.kind)} ${rp(payload.amount)} disimpan.`);
     },
+  });
+
+  /* Kategori COA ditentukan otomatis dari keterangan; pengguna tetap bisa memilih manual. */
+  const categorySelect = form.querySelector("#f-category");
+  const descriptionInput = form.querySelector("#f-description");
+  const kindSelect = form.querySelector("#f-kind");
+  const projectSelect = form.querySelector("#f-project_code");
+  const cashSelect = form.querySelector("#f-cash_code");
+  const categoryNote = form.querySelector("#f-category-note");
+  const noteDefault = "Kategori COA dipilih otomatis dari keterangan; bisa diubah manual.";
+  let categoryTouched = Boolean(row?.category);
+  let guessTimer = null;
+  let guessSeq = 0;
+  const guessCategory = async () => {
+    if (categoryTouched) return;
+    const description = descriptionInput.value.trim();
+    if (!description) {
+      categoryNote.textContent = noteDefault;
+      return;
+    }
+    const seq = ++guessSeq;
+    try {
+      const result = await api("/cashflow/kategori", {
+        method: "POST",
+        body: {
+          kind: kindSelect.value,
+          description,
+          project_code: projectSelect?.value || "",
+          cash_code: cashSelect?.value || "",
+        },
+      });
+      if (seq !== guessSeq || categoryTouched) return;
+      if (result?.category && [...categorySelect.options].some((opt) => opt.value === result.category)) {
+        categorySelect.value = result.category;
+        categoryNote.textContent = `Kategori otomatis dari keterangan: ${result.category}`;
+      }
+    } catch {
+      categoryNote.textContent = noteDefault;
+    }
+  };
+  const scheduleGuess = () => {
+    clearTimeout(guessTimer);
+    guessTimer = setTimeout(guessCategory, 350);
+  };
+  descriptionInput.addEventListener("input", scheduleGuess);
+  kindSelect.addEventListener("change", scheduleGuess);
+  projectSelect?.addEventListener("change", scheduleGuess);
+  cashSelect?.addEventListener("change", scheduleGuess);
+  categorySelect.addEventListener("change", () => {
+    categoryTouched = categorySelect.value !== "";
+    categoryNote.textContent = categoryTouched
+      ? "Kategori dipilih manual. Pilih opsi otomatis untuk menentukan lagi dari keterangan."
+      : noteDefault;
+    if (!categoryTouched) scheduleGuess();
   });
 }
 
