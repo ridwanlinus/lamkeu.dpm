@@ -5,7 +5,8 @@
 const MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const MONTHS_FULL_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const RP = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
-const PALETTE = ["#2A3565", "#EF7424", "#1F8A70", "#3C8DBC", "#6C5CE7", "#B56137"];
+/* Palet grafik gaya Apple: biru aksi, oranye, hijau, ungu, merah muda. */
+const PALETTE = ["#0066cc", "#ff9500", "#248a3d", "#5e5ce6", "#af52de", "#ff2d55"];
 const GROUP_ORDER = { Operasional: 0, Investasi: 1, Pendanaan: 2 };
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -87,7 +88,7 @@ const slug = (value) => String(value || "").replace(/[^a-zA-Z0-9]+/g, "-").repla
 
 /* --------------------------------------------------------------------- data */
 
-let db = { projects: [], categories: [], transactions: [], cashflow: [], assets: [], journals: [], accounts: [], cash_codes: [] };
+let db = { projects: [], categories: [], transactions: [], cashflow: [], parties: [], assets: [], journals: [], accounts: [], cash_codes: [] };
 /* Akun yang sedang masuk, dari GET /api/me. */
 let me = null;
 const state = { users: [] };
@@ -103,7 +104,8 @@ const ui = {
   ledger: { projectId: null, categoryId: "", kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null },
   projectSelected: null,
   categorySelected: null,
-  cashflow: { kind: "", projectCode: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, chart: 0 },
+  cashflow: { kind: "", projectCode: "", cashCode: "", partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, chart: 0 },
+  partySelected: null,
   assets: { category: "", status: "", search: "", selected: null },
   cashCodeSelected: null,
 };
@@ -372,12 +374,30 @@ function cashCodeOptionsHtml(usedCodes = []) {
     .join("");
 }
 
-const cashflowProjectCode = (row) => String(row?.project_code || "KTR").trim().toUpperCase() || "KTR";
+const cashflowProjectCode = (row) => String(row?.project_code || "").trim().toUpperCase();
 
 function cashflowProjectCodes() {
-  const codes = new Set((db.cashflow || []).map(cashflowProjectCode));
+  const codes = new Set((db.cashflow || []).map(cashflowProjectCode).filter(Boolean));
   return [...codes].sort((a, b) => a.localeCompare(b, "id"));
 }
+
+/* Pilihan kode kas untuk filter dan form: master Kode Kas ditambah kode yang sudah dipakai. */
+function cashflowCashCodes() {
+  const codes = new Set();
+  for (const row of db.cash_codes || []) if (row.code) codes.add(String(row.code).toUpperCase());
+  for (const row of db.cashflow || []) if (row.cash_code) codes.add(String(row.cash_code).toUpperCase());
+  return [...codes].sort((a, b) => a.localeCompare(b, "id"));
+}
+
+/* Pihak: master di db.parties (per akun). party_id ada di transaksi cashflow. */
+const PARTY_TYPES = ["Karyawan", "Vendor", "Penerima", "Lainnya"];
+const PARTY_ROLES = [
+  ["penerima", "Penerima / vendor"],
+  ["pic", "PIC / pemohon"],
+];
+const partyById = (id) => (db.parties || []).find((row) => row.id === Number(id)) || null;
+const partyName = (id) => partyById(id)?.name || "—";
+const partyRoleLabel = (role) => (role === "pic" ? "PIC / pemohon" : "Penerima / vendor");
 
 function cashflowHasCustomRange() {
   return Boolean(ui.cashflow.dateFrom || ui.cashflow.dateTo);
@@ -408,10 +428,12 @@ function cashflowRows() {
     .filter((row) => {
       if (ui.cashflow.kind && row.kind !== ui.cashflow.kind) return false;
       if (ui.cashflow.projectCode && cashflowProjectCode(row) !== ui.cashflow.projectCode) return false;
+      if (ui.cashflow.cashCode && String(row.cash_code || "").toUpperCase() !== ui.cashflow.cashCode) return false;
+      if (ui.cashflow.partyId && Number(row.party_id) !== Number(ui.cashflow.partyId)) return false;
       if (!inPeriod(row.date, cashflowFilterPeriod())) return false;
       if (!cashflowInRange(row.date)) return false;
       if (!needle) return true;
-      return [row.category, row.project_code, row.cash_code, row.description, row.ref]
+      return [row.category, row.project_code, row.cash_code, row.description, row.ref, partyById(row.party_id)?.name]
         .some((value) => String(value || "").toLowerCase().includes(needle));
     })
     .sort((a, b) =>
@@ -423,34 +445,31 @@ function cashflowRows() {
     );
 }
 
-function cashflowTotals(period = "all") {
+/* Semua ringkasan cashflow dihitung dari baris yang sudah difilter (KPI, grafik, tabel, ekspor). */
+function cashflowTotals(rows = cashflowRows()) {
   let masuk = 0;
   let keluar = 0;
   let count = 0;
   let first = null;
   let last = null;
-  for (const row of db.cashflow || []) {
-    if (!inPeriod(row.date, period)) continue;
-    if (!cashflowInRange(row.date)) continue;
+  for (const row of rows) {
     count += 1;
-    if (row.kind === "masuk") masuk += row.amount;
-    else keluar += row.amount;
+    if (row.kind === "masuk") masuk += Number(row.amount) || 0;
+    else keluar += Number(row.amount) || 0;
     if (!first || row.date < first) first = row.date;
     if (!last || row.date > last) last = row.date;
   }
   return { masuk, keluar, net: masuk - keluar, count, first_date: first, last_date: last };
 }
 
-function cashflowMonthly(period = "all") {
+function cashflowMonthly(rows = cashflowRows()) {
   const data = new Map();
-  for (const row of db.cashflow || []) {
-    if (!inPeriod(row.date, period)) continue;
-    if (!cashflowInRange(row.date)) continue;
+  for (const row of rows) {
     const month = String(row.date || "").slice(0, 7);
     if (!month) continue;
     const entry = data.get(month) || { month, masuk: 0, keluar: 0 };
-    if (row.kind === "masuk") entry.masuk += row.amount;
-    else entry.keluar += row.amount;
+    if (row.kind === "masuk") entry.masuk += Number(row.amount) || 0;
+    else entry.keluar += Number(row.amount) || 0;
     data.set(month, entry);
   }
   if (!data.size) return [];
@@ -464,12 +483,10 @@ function cashflowMonthly(period = "all") {
   return out;
 }
 
-function cashflowCategoryBreakdown(kind, period = "all") {
+function cashflowCategoryBreakdown(kind, rows = cashflowRows()) {
   const groups = new Map();
-  for (const row of db.cashflow || []) {
+  for (const row of rows) {
     if (row.kind !== kind) continue;
-    if (!inPeriod(row.date, period)) continue;
-    if (!cashflowInRange(row.date)) continue;
     const name = row.category || "Lainnya";
     const entry = groups.get(name) || { name, value: 0, n: 0 };
     entry.value += row.amount;
@@ -484,16 +501,17 @@ function cashflowCategoryBreakdown(kind, period = "all") {
 function cashflowRowsHtml() {
   const rows = cashflowRows();
   if (!rows.length) {
-    return `<tr><td colspan="9"><p class="empty">Belum ada transaksi cashflow yang cocok. Catat cash in atau cash out lewat tombol + Transaksi.</p></td></tr>`;
+    return `<tr><td colspan="10"><p class="empty">Belum ada transaksi cashflow yang cocok. Catat cash in atau cash out lewat tombol + Transaksi.</p></td></tr>`;
   }
   return rows
     .map(
       (row) => `<tr class="clickable${ui.cashflow.selected === row.id ? " selected" : ""}" data-action="select-cashflow" data-id="${row.id}">
         <td>${fmtDate(row.date)}</td>
         <td${row.cash_code ? ` title="${esc(kasCodeTitle(row.cash_code))}"` : ""}>${esc(row.cash_code || "—")}</td>
-        <td>${esc(row.project_code || "KTR")}</td>
+        <td>${esc(row.project_code || "—")}</td>
         <td>${esc(row.category || "Lainnya")}</td>
         <td>${esc(row.description || "—")}</td>
+        <td${partyById(row.party_id) ? ` title="${esc(partyRoleLabel(row.party_role))}"` : ""}>${esc(partyName(row.party_id))}</td>
         <td><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
         <td class="num amount ${row.kind === "masuk" ? "pos" : "neg"}">${rp(row.kind === "masuk" ? row.amount : -row.amount)}</td>
         <td>${esc(row.ref || "—")}</td>
@@ -1132,6 +1150,9 @@ function ledgerPeriodLabel() {
   return periodLabel(ui.ledger.period);
 }
 
+/* Buku Kas Proyek hanya menyajikan transaksi yang kode proyeknya sesuai proyeknya (mis. BPK).
+   Kode yang tertulis di transaksi (t.project_code) dipakai apa adanya, jadi kalau entri sudah
+   diubah kodenya, entri itu tidak lagi muncul di buku kas proyek ini. */
 function ledgerRows() {
   const custom = ledgerHasCustomRange();
   return filterTransactions({
@@ -1142,6 +1163,12 @@ function ledgerRows() {
     dateFrom: ui.ledger.dateFrom,
     dateTo: ui.ledger.dateTo,
     search: ui.ledger.search,
+  }).filter((t) => {
+    const project = projectById(t.project_id);
+    const code = shortProjectCode(project);
+    if (!code) return true;
+    if (!String(t.project_code || "").trim()) return true;
+    return String(t.project_code).toUpperCase() === code;
   });
 }
 
@@ -1391,7 +1418,7 @@ function cashCodesView() {
   <article class="card">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Cashflow Perusahaan</th><th class="num">Transaksi Proyek</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead>
+        <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Cashflow Perusahaan</th><th class="num">Transaksi Proyek</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th><th class="num">Laporan</th></tr></thead>
         <tbody>
           ${rows.length
             ? rows
@@ -1405,10 +1432,11 @@ function cashCodesView() {
                     <td class="num">${rp(total.debit)}</td>
                     <td class="num">${rp(total.kredit)}</td>
                     <td class="num">${rp(total.saldo)}</td>
+                    <td class="num"><button type="button" class="btn small" data-action="cash-code-open" data-id="${row.id}" title="Lihat transaksi kode kas ini di Cashflow">Lihat transaksi</button></td>
                   </tr>`;
                 })
                 .join("")
-            : `<tr><td colspan="7"><p class="empty">Belum ada kode kas. Tambahkan lewat tombol + Kode Kas.</p></td></tr>`}
+            : `<tr><td colspan="8"><p class="empty">Belum ada kode kas. Tambahkan lewat tombol + Kode Kas.</p></td></tr>`}
         </tbody>
       </table>
     </div>
@@ -1445,6 +1473,98 @@ function openCashCodeModal(cashCodeId = null) {
       }
       await reload();
       toast(row ? "Kode kas diperbarui." : `Kode kas ${String(payload.code).toUpperCase()} dibuat.`);
+    },
+  });
+}
+
+/* -------------------------------------------------------------------- pihak */
+
+function partiesSorted() {
+  return [...(db.parties || [])].sort((a, b) =>
+    String(a.name || "").localeCompare(String(b.name || ""), "id"),
+  );
+}
+
+/* Ringkasan per pihak: jumlah transaksi, cash out, cash in (semua periode). */
+function partySummary(partyId) {
+  const total = { count: 0, keluar: 0, masuk: 0 };
+  for (const row of db.cashflow || []) {
+    if (Number(row.party_id) !== Number(partyId)) continue;
+    total.count += 1;
+    if (row.kind === "masuk") total.masuk += Number(row.amount) || 0;
+    else total.keluar += Number(row.amount) || 0;
+  }
+  return total;
+}
+
+function partiesView() {
+  const rows = partiesSorted();
+  const selected = rows.find((row) => row.id === ui.partySelected) || null;
+  const unassigned = (db.cashflow || []).filter((row) => !partyById(row.party_id)).length;
+  return `
+  <header class="page-head">
+    <div><h1>Pihak</h1><p>Master pihak (karyawan, vendor, penerima, PIC) — dipakai di kolom Pihak cashflow untuk laporan pengeluaran per orang atau vendor</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="edit-party" data-id="${selected ? selected.id : ""}">Ubah</button>
+      <button class="btn danger" data-action="delete-party" data-id="${selected ? selected.id : ""}">Hapus</button>
+      <button class="btn primary" data-action="new-party">+ Pihak</button>
+    </div>
+  </header>
+
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Nama Pihak</th><th>Jenis</th><th class="num">Transaksi</th><th class="num">Cash Out</th><th class="num">Cash In</th><th>Keterangan</th><th class="num">Laporan</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows
+                .map((row) => {
+                  const total = partySummary(row.id);
+                  return `<tr class="clickable${ui.partySelected === row.id ? " selected" : ""}" data-action="select-party" data-id="${row.id}">
+                    <td class="strong">${esc(row.name)}</td>
+                    <td>${esc(row.type || "Lainnya")}</td>
+                    <td class="num">${total.count}</td>
+                    <td class="num">${rp(total.keluar)}</td>
+                    <td class="num">${rp(total.masuk)}</td>
+                    <td>${esc(row.note || "—")}</td>
+                    <td class="num"><button type="button" class="btn small" data-action="party-open" data-id="${row.id}" title="Lihat transaksi pihak ini di Cashflow">Lihat transaksi</button></td>
+                  </tr>`;
+                })
+                .join("")
+            : `<tr><td colspan="7"><p class="empty">Belum ada pihak. Tambahkan lewat tombol + Pihak (mis. Pak Yosep, Toko X).</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>
+
+  <p class="ledger-foot"><span class="summary">${rows.length} pihak${unassigned ? ` · ${unassigned} transaksi cashflow belum punya pihak` : ""}</span></p>`;
+}
+
+function openPartyModal(partyId = null) {
+  const row = partyId ? partyById(partyId) : null;
+  const body = `
+    <div class="form-grid">
+      ${field("Nama pihak", textInput("name", row?.name ?? "", "Contoh: Pak Yosep", 'required maxlength="120"'))}
+      ${field("Jenis", `<select name="type" id="f-type">${PARTY_TYPES.map((name) => `<option value="${name}"${(row?.type || "Karyawan") === name ? " selected" : ""}>${name}</option>`).join("")}</select>`)}
+      ${field("Keterangan", textInput("note", row?.note ?? "", "Opsional — jabatan, kontak, dsb."))}
+    </div>`;
+
+  showModal({
+    title: row ? "Ubah pihak" : "Pihak baru",
+    subtitle:
+      "Pihak dipakai di kolom Pihak pada transaksi cashflow: penerima uang/vendor atau PIC yang mengeluarkan/mengajukan.",
+    body,
+    onSubmit: async (element) => {
+      const data = new FormData(element);
+      const payload = { name: data.get("name"), type: data.get("type"), note: data.get("note") };
+      if (!String(payload.name || "").trim()) throw new Error("Nama pihak wajib diisi.");
+      if (row) {
+        await api(`/parties/${row.id}`, { method: "PUT", body: payload });
+      } else {
+        await api("/parties", { method: "POST", body: payload });
+      }
+      await reload();
+      toast(row ? "Pihak diperbarui." : `Pihak ${payload.name} dibuat.`);
     },
   });
 }
@@ -1850,10 +1970,11 @@ async function openUserModal(userId = null) {
 
 function cashflowView() {
   const period = cashflowFilterPeriod();
-  const totals = cashflowTotals(period);
-  const months = cashflowMonthly(period);
-  const outflow = cashflowCategoryBreakdown("keluar", period);
-  const inflow = cashflowCategoryBreakdown("masuk", period);
+  const rows = cashflowRows();
+  const totals = cashflowTotals(rows);
+  const months = cashflowMonthly(rows);
+  const outflow = cashflowCategoryBreakdown("keluar", rows);
+  const inflow = cashflowCategoryBreakdown("masuk", rows);
   const outflowShare = totals.masuk ? pct(totals.keluar, totals.masuk) : "—";
 
   return `
@@ -1897,6 +2018,14 @@ function cashflowView() {
         <option value="">Semua kode proyek</option>
         ${cashflowProjectCodes().map((code) => `<option value="${esc(code)}"${ui.cashflow.projectCode === code ? " selected" : ""}>${esc(code)}</option>`).join("")}
       </select>
+      <select data-action="cashflow-cash-code" aria-label="Filter kode kas cashflow">
+        <option value="">Semua kode kas</option>
+        ${cashflowCashCodes().map((code) => `<option value="${esc(code)}"${ui.cashflow.cashCode === code ? " selected" : ""}>${esc(code)}${cashCodeByName(code) ? ` — ${esc(cashCodeByName(code).name)}` : ""}</option>`).join("")}
+      </select>
+      <select data-action="cashflow-party" aria-label="Filter pihak cashflow">
+        <option value="">Semua pihak</option>
+        ${(db.parties || []).map((party) => `<option value="${party.id}"${Number(ui.cashflow.partyId) === party.id ? " selected" : ""}>${esc(party.name)}</option>`).join("")}
+      </select>
       <select data-action="cashflow-period" aria-label="Filter periode cashflow">${periodOptions(ui.cashflow.period)}</select>
       <label class="date-field"><span>Dari</span><input type="date" data-action="cashflow-date-from" aria-label="Dari tanggal" value="${esc(ui.cashflow.dateFrom)}"></label>
       <label class="date-field"><span>Sampai</span><input type="date" data-action="cashflow-date-to" aria-label="Sampai tanggal" value="${esc(ui.cashflow.dateTo)}"></label>
@@ -1908,7 +2037,7 @@ function cashflowView() {
   <article class="card" style="padding-top:10px">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kode Kas</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode Kas</th><th>Kode Proyek</th><th>Kategori</th><th>Keterangan</th><th>Pihak</th><th>Jenis</th><th class="num">Nominal</th><th>Referensi</th><th class="num">Aksi</th></tr></thead>
         <tbody id="cashflow-body">${cashflowRowsHtml()}</tbody>
       </table>
     </div>
@@ -2028,6 +2157,7 @@ const VIEWS = {
   projects: projectsView,
   categories: categoriesView,
   "cash-codes": cashCodesView,
+  parties: partiesView,
   journals: journalView,
   cashflow: cashflowView,
   assets: assetsView,
@@ -2313,12 +2443,34 @@ function openCategoryModal(categoryId = null) {
 function openCashflowModal(cashflowId = null) {
   const row = cashflowId ? (db.cashflow || []).find((item) => item.id === Number(cashflowId)) : null;
   const kind = row?.kind ?? "masuk";
-  const categories = [
+  const projectCodes = [
+    ...new Set([
+      ...(db.projects || []).map(shortProjectCode).filter(Boolean),
+      ...(row?.project_code ? [row.project_code] : []),
+    ]),
+  ].sort((a, b) => a.localeCompare(b, "id"));
+  const parties = [...(db.parties || [])].sort((a, b) =>
+    String(a.name || "").localeCompare(String(b.name || ""), "id"),
+  );
+  const masterOut = (db.categories || []).filter((item) => item.kind === "pengeluaran").map((item) => item.name);
+  const masterIn = (db.categories || []).filter((item) => item.kind === "pemasukan").map((item) => item.name);
+  const legacy = [
     ...new Set([
       ...CASHFLOW_CATEGORIES,
       ...(db.cashflow || []).map((item) => item.category).filter(Boolean),
+      ...(row?.category ? [row.category] : []),
     ]),
-  ];
+  ].filter((name) => !masterOut.includes(name) && !masterIn.includes(name));
+  const selectedCategory = row?.category || "";
+  const categoryOptions = (list) =>
+    list
+      .map((name) => `<option value="${esc(name)}"${selectedCategory === name ? " selected" : ""}>${esc(name)}</option>`)
+      .join("");
+  const selectedCashCode = String(row?.cash_code || "").toUpperCase();
+  const cashCodes = [...new Set([...cashflowCashCodes(), ...(selectedCashCode ? [selectedCashCode] : [])])];
+  const selectedProject = String(row?.project_code || "").toUpperCase();
+  const selectedParty = row?.party_id ? Number(row.party_id) : "";
+  const selectedRole = row?.party_role === "pic" ? "pic" : "penerima";
 
   const body = `
     <div class="form-grid">
@@ -2329,21 +2481,31 @@ function openCashflowModal(cashflowId = null) {
           <option value="keluar"${kind === "keluar" ? " selected" : ""}>Cash Out (uang keluar)</option>
         </select>`)}
       </div>
-      ${field(
-        "Kode kas (opsional)",
-        `<input type="text" name="cash_code" id="f-cash_code" list="cashflow-cash-codes" value="${esc(row?.cash_code ?? "")}" placeholder="KTR untuk Kantor Utama">
-        <datalist id="cashflow-cash-codes">${cashCodeOptionsHtml((db.cashflow || []).map((item) => item.cash_code))}</datalist>`,
-      )}
-      ${field(
-        "Kode proyek (opsional)",
-        `<input type="text" name="project_code" id="f-project_code" list="cashflow-projects" value="${esc(row?.project_code ?? "")}" placeholder="BPK untuk proyek, KTR untuk kantor">
-        <datalist id="cashflow-projects">${[...new Set([...(db.projects || []).map((item) => String(item.ref_code || "").replace(/^PRO-/i, "").toUpperCase()).filter(Boolean), "KTR"])].map((code) => `<option value="${esc(code)}"></option>`).join("")}</datalist>`,
-      )}
-      ${field(
-        "Kategori",
-        `<input type="text" name="category" id="f-category" list="cashflow-categories" value="${esc(row?.category ?? "")}" placeholder="Contoh: Operasional kantor">
-        <datalist id="cashflow-categories">${categories.map((name) => `<option value="${esc(name)}"></option>`).join("")}</datalist>`,
-      )}
+      <div class="field-row">
+        ${field("Kode kas", `<select name="cash_code" id="f-cash_code" required>
+          <option value="">— Pilih kode kas —</option>
+          ${cashCodes.map((code) => `<option value="${esc(code)}"${selectedCashCode === code ? " selected" : ""}>${esc(code)}${cashCodeByName(code)?.name ? ` — ${esc(cashCodeByName(code).name)}` : ""}</option>`).join("")}
+        </select>`)}
+        ${field("Kode proyek (opsional)", `<select name="project_code" id="f-project_code">
+          <option value="">— Tidak terkait proyek —</option>
+          ${projectCodes.map((code) => `<option value="${esc(code)}"${selectedProject === code ? " selected" : ""}>${esc(code)}</option>`).join("")}
+        </select>`)}
+      </div>
+      <div class="field-row">
+        ${field("Pihak", `<select name="party_id" id="f-party_id" required>
+          <option value="">— Pilih pihak —</option>
+          ${parties.map((party) => `<option value="${party.id}"${String(selectedParty) === String(party.id) ? " selected" : ""}>${esc(party.name)} (${esc(party.type || "Lainnya")})</option>`).join("")}
+        </select>`)}
+        ${field("Peran pihak", `<select name="party_role" id="f-party_role">
+          ${PARTY_ROLES.map(([value, label]) => `<option value="${value}"${selectedRole === value ? " selected" : ""}>${label}</option>`).join("")}
+        </select>`)}
+      </div>
+      ${field("Kategori (COA)", `<select name="category" id="f-category">
+        <option value="">— Pilih kategori —</option>
+        <optgroup label="Kategori COA — pengeluaran">${categoryOptions(masterOut)}</optgroup>
+        <optgroup label="Kategori COA — pemasukan">${categoryOptions(masterIn)}</optgroup>
+        <optgroup label="Kategori lama">${categoryOptions(legacy)}</optgroup>
+      </select>`)}
       ${field("Nominal", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="${row ? num(row.amount) : ""}" placeholder="0">`)}
       ${field("Keterangan", textInput("description", row?.description ?? "", "Contoh: Pembayaran gaji staf kantor"))}
       ${field("No. referensi", textInput("ref", row?.ref ?? "", "Opsional — bukti kas / transfer"))}
@@ -2351,7 +2513,8 @@ function openCashflowModal(cashflowId = null) {
 
   showModal({
     title: row ? "Ubah transaksi cashflow" : "Transaksi cashflow baru",
-    subtitle: "Khusus kas perusahaan (bukan proyek). Nominal selalu positif; jenis menentukan arah cash in atau cash out.",
+    subtitle:
+      "Khusus kas perusahaan (bukan proyek). Nominal selalu positif; jenis menentukan arah cash in atau cash out. Kode kas dan pihak diambil dari master (menu Kode Kas dan Pihak).",
     body,
     onSubmit: async (element) => {
       const data = new FormData(element);
@@ -2360,12 +2523,17 @@ function openCashflowModal(cashflowId = null) {
         kind: data.get("kind"),
         project_code: data.get("project_code"),
         cash_code: data.get("cash_code"),
+        party_id: data.get("party_id") ? Number(data.get("party_id")) : null,
+        party_role: data.get("party_role"),
         category: data.get("category"),
         amount: money(data.get("amount")),
         description: data.get("description"),
         ref: data.get("ref"),
       };
       if (!payload.date) throw new Error("Tanggal wajib diisi.");
+      if (!payload.cash_code) throw new Error("Pilih kode kas terlebih dahulu.");
+      if (!payload.party_id) throw new Error("Pilih pihak terlebih dahulu. Tambah pihak di menu Pihak bila belum ada.");
+      if (!payload.category) throw new Error("Pilih kategori terlebih dahulu.");
       if (payload.amount <= 0) throw new Error("Nominal harus lebih besar dari nol.");
       if (row) {
         await api(`/cashflow/${row.id}`, { method: "PUT", body: payload });
@@ -2616,19 +2784,20 @@ async function exportLedgerCoa() {
 
 async function exportCashflow() {
   const rows = cashflowRows();
-  const totals = cashflowTotals(cashflowFilterPeriod());
+  const totals = cashflowTotals(rows);
   await exportReport({
     filename: `LamanKeuangan-Cashflow-Perusahaan-${cashflowHasCustomRange() ? `${ui.cashflow.dateFrom || "awal"}-sd-${ui.cashflow.dateTo || "akhir"}` : ui.cashflow.period}`,
     sheetTitle: "Cashflow Perusahaan",
     title: `Cashflow Perusahaan — ${cashflowPeriodLabel()}`,
     meta: `PT. Diande Putra Mandiri · Kas perusahaan (non-proyek) · Periode: ${cashflowPeriodLabel()}`,
-    headers: ["Tanggal", "Kode Kas", "Kode Proyek", "Kategori", "Keterangan", "Jenis", "Nominal", "Referensi"],
+    headers: ["Tanggal", "Kode Kas", "Kode Proyek", "Kategori", "Keterangan", "Pihak", "Jenis", "Nominal", "Referensi"],
     rows: rows.map((row) => [
       fmtDate(row.date),
       row.cash_code || "",
       row.project_code || "",
       row.category || "Lainnya",
       row.description || "",
+      partyById(row.party_id) ? partyName(row.party_id) : "",
       cashflowKindLabel(row.kind),
       row.amount,
       row.ref || "",
@@ -2638,7 +2807,7 @@ async function exportCashflow() {
       ["Total cash out", totals.keluar],
       ["Saldo kas perusahaan", totals.net],
     ],
-    moneyCols: [6],
+    moneyCols: [7],
   });
 }
 
@@ -2941,6 +3110,9 @@ async function handleAction(action, element) {
     case "ledger-scope-clear":
       ui.ledger.projectId = null;
       ui.ledger.selected = null;
+      /* Bila hash sudah #/ledger (proyek dipilih lewat dropdown), hashchange tidak
+         terpicu, jadi render langsung. */
+      if (location.hash === "#/ledger" || location.hash === "#/ledger/") return render();
       location.hash = "#/ledger";
       return;
 
@@ -3013,7 +3185,7 @@ async function handleAction(action, element) {
     }
 
     case "cashflow-reset":
-      Object.assign(ui.cashflow, { kind: "", projectCode: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
+      Object.assign(ui.cashflow, { kind: "", projectCode: "", cashCode: "", partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
       return render();
 
     case "cashflow-chart":
@@ -3021,6 +3193,58 @@ async function handleAction(action, element) {
 
     case "export-cashflow":
       return exportCashflow();
+
+    case "cash-code-open": {
+      const row = (db.cash_codes || []).find((item) => item.id === id);
+      if (!row) return undefined;
+      Object.assign(ui.cashflow, { kind: "", projectCode: "", cashCode: String(row.code).toUpperCase(), partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
+      if (location.hash === "#/cashflow") return render();
+      location.hash = "#/cashflow";
+      return undefined;
+    }
+
+    case "party-open": {
+      const party = partyById(id);
+      if (!party) return undefined;
+      Object.assign(ui.cashflow, { kind: "", projectCode: "", cashCode: "", partyId: party.id, period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
+      if (location.hash === "#/cashflow") return render();
+      location.hash = "#/cashflow";
+      return undefined;
+    }
+
+    case "new-party":
+      return openPartyModal();
+
+    case "select-party":
+      ui.partySelected = id;
+      document.querySelectorAll(".view table tbody tr").forEach((row) => {
+        row.classList.toggle("selected", Number(row.dataset.id) === id);
+      });
+      return undefined;
+
+    case "edit-party":
+      if (!id) return toast("Pilih satu pihak terlebih dahulu.", "error");
+      return openPartyModal(id);
+
+    case "delete-party": {
+      if (!id) return toast("Pilih satu pihak terlebih dahulu.", "error");
+      const party = partyById(id);
+      if (!party) return undefined;
+      const yes = await askConfirm({
+        title: "Hapus pihak",
+        message: `Hapus pihak "${party.name}"? Pihak yang masih dipakai transaksi cashflow tidak bisa dihapus.`,
+      });
+      if (!yes) return undefined;
+      try {
+        await api(`/parties/${id}`, { method: "DELETE" });
+        ui.partySelected = null;
+        await reload();
+        toast("Pihak dihapus.");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return undefined;
+    }
 
     case "new-asset":
       return openAssetModal();
@@ -3072,7 +3296,7 @@ document.addEventListener("click", (event) => {
   const element = event.target.closest("[data-action]");
   if (!element) return;
   const action = element.dataset.action;
-  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind", "cashflow-period", "cashflow-date-from", "cashflow-date-to"].includes(action)) {
+  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind", "cashflow-project", "cashflow-cash-code", "cashflow-party", "cashflow-period", "cashflow-date-from", "cashflow-date-to"].includes(action)) {
     return; // ditangani pada event change
   }
   event.preventDefault();
@@ -3080,6 +3304,7 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("change", (event) => {
+  if (event.target.id === "cashflow-search") return render();
   const element = event.target.closest("[data-action]");
   if (!element) return;
   const action = element.dataset.action;
@@ -3097,8 +3322,14 @@ document.addEventListener("change", (event) => {
     return;
   }
   if (action === "ledger-project") {
-    ui.ledger.projectId = element.value ? Number(element.value) : null;
+    const projectId = element.value ? Number(element.value) : null;
+    ui.ledger.projectId = projectId;
     ui.ledger.selected = null;
+    /* Tandai proyek di hash agar tombol/back browser konsisten. */
+    if (projectId && location.hash !== `#/ledger/${projectId}`) {
+      location.hash = `#/ledger/${projectId}`;
+      return;
+    }
     return render();
   }
   if (action === "ledger-category") {
@@ -3134,12 +3365,22 @@ document.addEventListener("change", (event) => {
   if (action === "cashflow-kind") {
     ui.cashflow.kind = element.value;
     ui.cashflow.selected = null;
-    return renderCashflowRows();
+    return render();
   }
   if (action === "cashflow-project") {
     ui.cashflow.projectCode = element.value;
     ui.cashflow.selected = null;
-    return renderCashflowRows();
+    return render();
+  }
+  if (action === "cashflow-cash-code") {
+    ui.cashflow.cashCode = element.value;
+    ui.cashflow.selected = null;
+    return render();
+  }
+  if (action === "cashflow-party") {
+    ui.cashflow.partyId = element.value;
+    ui.cashflow.selected = null;
+    return render();
   }
   if (action === "cashflow-period") {
     ui.cashflow.period = element.value;
@@ -3283,6 +3524,9 @@ function routeFromHash(autoOpenGroups = false) {
   }
   if (ui.view === "cash-codes") {
     ui.cashCodeSelected = null;
+  }
+  if (ui.view === "parties") {
+    ui.partySelected = null;
   }
   /* Saat pindah halaman, jangan biarkan halaman proyek aktif tersembunyi di balik
      menu tergulung. Pemuatan ulang tetap memakai pilihan pengguna. */

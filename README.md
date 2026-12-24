@@ -267,13 +267,14 @@ proyek).
 | --- | --- |
 | **Semua Proyek** | KPI proyek/anggaran/realisasi/saldo, peringkat realisasi per proyek, komposisi kategori, tabel kinerja proyek, transaksi terbaru, filter periode, ekspor |
 | **Dashboard Proyek** | Pilih proyek, identitas & status, anggaran vs realisasi, arus kas bulanan, komposisi biaya, rincian per kategori, kelompok arus kas, transaksi proyek |
-| **Buku Kas Proyek** | Buku kas gabungan atau khusus satu proyek, filter proyek/kategori/jenis/periode/pencarian, tambah/ubah/hapus transaksi. Kolomnya sejajar dengan Cashflow Perusahaan: Tanggal, Kode Kas (kosong sampai diisi), Kode Proyek (kode pendek proyek, mis. `BPK` dari `PRO-BPK`), Kategori, Keterangan, Jenis, Nominal, Referensi |
+| **Buku Kas Proyek** | Buku kas gabungan atau khusus satu proyek, filter proyek/kategori/jenis/periode/pencarian, tambah/ubah/hapus transaksi. Kolomnya sejajar dengan Cashflow Perusahaan: Tanggal, Kode Kas (kosong sampai diisi), Kode Proyek (kode pendek proyek, mis. `BPK` dari `PRO-BPK`), Kategori, Keterangan, Jenis, Nominal, Referensi. Hanya entri yang kode proyeknya sama dengan kode pendek proyek yang terpilih yang ditampilkan, plus entri yang kolom Kode Proyek kosong. Kode lain diabaikan, sehingga entri yang sudah diubah kodenya tidak lagi muncul di buku kas proyek itu. |
 | **Master Proyek** | CRUD proyek: kode, nama, klien, lokasi, anggaran, periode, status, catatan |
 | **Kategori** | CRUD kategori dengan kelompok arus kas, jenis, warna, pemakaian, dan total. Kategori bawaan mengikuti COA umum (akun pendapatan & beban, mis. `5402 - Biaya Bahan Bakar & Pelumas`); ekspor Buku Kas COA membaca kode 4 digit di awal nama kategori |
-| **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/periode/pencarian, CRUD, ekspor. Punya kolom **Kode Kas** (mis. `KTR` = Kantor Utama) di samping kode proyek. |
+| **Cashflow Perusahaan** | Modul terpisah untuk cash in & cash out internal PT DPM: KPI saldo kas perusahaan, arus kas bulanan, komposisi cash out per kategori, filter jenis/kode proyek/kode kas/pihak/periode/pencarian, CRUD, ekspor. KPI, grafik, tabel, dan ekspor mengikuti semua filter aktif. Kolom **Kode Kas** (mis. `KTR` = Kantor Utama) dan **Pihak** (penerima/vendor atau PIC) wajib dipilih dari master; kode proyek opsional dan harus ada di Master Proyek. Kolom **Kategori (COA)** memakai master Kategori ditambah kategori lama. Data lama yang menulis kode dalam tanda kurung, mis. `(KTR)`, diisi otomatis ke kolom Kode Kas saat data dimuat; `node tools/calon-pihak.mjs` mencetak calon nama pihak dari uraian lama. |
+| **Pihak** | Master pihak (karyawan, vendor, penerima, lainnya) dengan jumlah transaksi, total cash out, dan total cash in per pihak; tombol **Lihat transaksi** membuka Cashflow dengan filter pihak tersebut. Dipakai untuk menjawab pertanyaan seperti "pengeluaran Pak Yosep". |
 | **Aset Perusahaan** | Daftar aset tetap dengan kuantitas, nilai perolehan, umur ekonomis, penyusutan garis lurus per bulan, akumulasi penyusutan, dan nilai buku; filter kategori/status/pencarian, CRUD |
 | **Jurnal** | Jurnal umum perusahaan (grup Perusahaan): entri tanggal, no. bukti otomatis (`JU-001`), keterangan, dan baris akun COA dengan debit/kredit; total debit wajib sama dengan total kredit; CRUD. |
-| **Kode Kas** | Master kode kas perusahaan di grup Perusahaan (di luar modul proyek): kode pendek + keterangan (mis. `KTR` = Kantor Utama), jumlah pemakaian di cashflow perusahaan dan transaksi proyek, kolom Debit (uang masuk), Kredit (uang keluar), dan Saldo (saldo awal + Debit − Kredit), CRUD. Saldo awal diisi di form kode kas. Debit/Kredit menjumlahkan cashflow perusahaan dan transaksi proyek tanpa menghitung dua kali transaksi proyek hasil sinkron. Kode ikut ditawarkan sebagai saran di form cashflow dan form transaksi |
+| **Kode Kas** | Master kode kas perusahaan di grup Perusahaan (di luar modul proyek): kode pendek + keterangan (mis. `KTR` = Kantor Utama), jumlah pemakaian di cashflow perusahaan dan transaksi proyek, kolom Debit (uang masuk), Kredit (uang keluar), dan Saldo (saldo awal + Debit − Kredit), CRUD, dan tombol **Lihat transaksi** yang membuka Cashflow dengan filter kode kas tersebut. Saldo awal diisi di form kode kas. Debit/Kredit menjumlahkan cashflow perusahaan dan transaksi proyek tanpa menghitung dua kali transaksi proyek hasil sinkron. Kode ikut ditawarkan sebagai saran di form cashflow dan form transaksi |
 
 **Sinkron cashflow ↔ buku kas proyek**: transaksi cashflow perusahaan yang
 punya kode proyek (mis. `BPK`) otomatis dicatat juga di Buku Kas Proyek proyek
@@ -312,7 +313,10 @@ POST   /api/cashflow/sync       sinkronkan cashflow berkode proyek ke buku kas p
 POST   /api/journals            buat jurnal umum (baris debit/kredit harus seimbang)
 PUT    /api/journals/:id        ubah jurnal
 DELETE /api/journals/:id        hapus jurnal
-POST   /api/cashflow            buat transaksi cashflow (kind: masuk/keluar)
+POST   /api/parties             buat pihak (nama, jenis: Karyawan/Vendor/Penerima/Lainnya)
+PUT    /api/parties/:id         ubah pihak
+DELETE /api/parties/:id         hapus pihak (ditolak bila masih dipakai cashflow)
+POST   /api/cashflow            buat transaksi cashflow (kind: masuk/keluar; cash_code, party_id wajib; project_code opsional)
 PUT    /api/cashflow/:id        ubah transaksi cashflow
 DELETE /api/cashflow/:id        hapus transaksi cashflow
 POST   /api/cash-codes          buat kode kas (kode + keterangan)
