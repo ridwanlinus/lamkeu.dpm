@@ -1856,14 +1856,14 @@ function openJournalDetail(journalId) {
   const body = `
     <div class="journal-detail">
       <div class="journal-detail-actions">
+        <button type="button" class="btn small" id="journal-detail-edit">Ubah</button>
         ${row.src_type
           ? ""
-          : `<button type="button" class="btn small" id="journal-detail-edit">Ubah</button>
-             <button type="button" class="btn small danger" id="journal-detail-delete">Hapus</button>`}
+          : `<button type="button" class="btn small danger" id="journal-detail-delete">Hapus</button>`}
         <button type="button" class="btn small" id="journal-detail-print">Print</button>
       </div>
       ${row.src_type
-        ? `<p class="modal-text">Jurnal otomatis mengikuti transaksi. Ubah atau hapus transaksinya, lalu jurnal ikut berubah.</p>`
+        ? `<p class="modal-text">${row.src_type === "group" ? "Jurnal gabungan otomatis mengikuti transaksi-transaksinya. Klik Ubah untuk memilih transaksi yang mau diubah." : "Jurnal otomatis mengikuti transaksinya. Klik Ubah untuk mengubah transaksi sumbernya."}</p>`
         : ""}
       <div class="journal-detail-meta">
         <div><span>Tanggal</span><strong>${esc(fmtDate(row.date))}</strong></div>
@@ -1906,6 +1906,9 @@ function openJournalDetail(journalId) {
   form.querySelector("[data-cancel]").hidden = true;
   form.querySelector("#journal-detail-edit")?.addEventListener("click", () => {
     modal.close();
+    if (row.src_type === "cashflow") return openCashflowModal(row.src_id);
+    if (row.src_type === "transaction") return openTransactionModal(row.src_id);
+    if (row.src_type === "group") return openGroupJournalEdit(row);
     openJournalModal(row.id);
   });
   form.querySelector("#journal-detail-delete")?.addEventListener("click", async () => {
@@ -1924,6 +1927,51 @@ function openJournalDetail(journalId) {
     }
   });
   form.querySelector("#journal-detail-print").addEventListener("click", () => printJournal(row));
+}
+
+/** Jurnal gabungan: pilih transaksi sumber yang mau diubah. */
+function openGroupJournalEdit(row) {
+  const sources = (row.src_ids || [])
+    .map((id) => (db.cashflow || []).find((item) => item.id === Number(id)))
+    .filter(Boolean);
+  if (!sources.length) return toast("Transaksi sumber tidak ditemukan.", "error");
+  const body = `
+    <div class="journal-detail">
+      <p class="modal-text">Pilih transaksi yang mau diubah. Perubahan langsung memperbarui jurnal gabungan.</p>
+      <div class="table-wrap">
+        <table class="journal-detail-table">
+          <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Nominal</th><th></th></tr></thead>
+          <tbody>
+            ${sources
+              .map(
+                (t) => `<tr>
+                  <td>${esc(fmtDate(t.date))}</td>
+                  <td>${esc(t.description || "—")}</td>
+                  <td class="num">${rp(t.amount)}</td>
+                  <td><button type="button" class="btn small" data-cf-edit="${t.id}">Ubah</button></td>
+                </tr>`,
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+  const form = showModal({
+    title: `Ubah transaksi ${row.ref || ""}`.trim(),
+    subtitle: "Jurnal gabungan mengikuti transaksi sumbernya.",
+    body,
+    submit: "Tutup",
+    onSubmit: async () => {},
+  });
+  form.classList.add("modal-card-wide");
+  form.querySelector("[data-cancel]").hidden = true;
+  form.querySelectorAll("[data-cf-edit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = Number(btn.getAttribute("data-cf-edit"));
+      modal.close();
+      openCashflowModal(id);
+    });
+  });
 }
 
 /** Cetak rincian jurnal: hanya area cetak yang tampil, sisanya disembunyikan lewat CSS print. */
