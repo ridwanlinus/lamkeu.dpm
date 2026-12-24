@@ -689,8 +689,8 @@ function assetsView() {
   <div class="ledger-foot">
     <span class="summary" id="asset-summary">${assetSummaryText()}</span>
     <div class="actions">
-      <button class="btn" data-action="asset-edit-selected">Ubah</button>
-      <button class="btn danger" data-action="asset-delete-selected">Hapus</button>
+      <button class="btn" data-action="asset-edit-selected"${ui.assets.selected ? "" : " disabled"}>Ubah</button>
+      <button class="btn danger" data-action="asset-delete-selected"${ui.assets.selected ? "" : " disabled"}>Hapus</button>
     </div>
   </div>`;
 }
@@ -1253,8 +1253,8 @@ function ledgerView() {
   <div class="ledger-foot">
     <span class="summary" id="ledger-summary">${ledgerSummaryHtml()}</span>
     <div class="actions">
-      <button class="btn" data-action="edit-selected">Ubah</button>
-      ${isProjectAdmin() ? "" : `<button class="btn danger" data-action="delete-selected">Hapus</button>`}
+      <button class="btn" data-action="edit-selected"${ui.ledger.selected ? "" : " disabled"}>Ubah</button>
+      ${isProjectAdmin() ? "" : `<button class="btn danger" data-action="delete-selected"${ui.ledger.selected ? "" : " disabled"}>Hapus</button>`}
     </div>
   </div>`;
 }
@@ -1269,11 +1269,11 @@ function projectsView() {
   <header class="page-head">
     <div><h1>Master Proyek</h1><p>Daftar proyek DPM beserta anggaran dan serapannya</p></div>
     <div class="head-actions">
-      <button class="btn" data-action="open-project" data-id="${ui.projectSelected ?? ""}">Buka dashboard</button>
+      <button class="btn" data-action="open-project" data-id="${ui.projectSelected ?? ""}"${ui.projectSelected ? "" : " disabled"}>Buka dashboard</button>
       ${isProjectAdmin()
         ? ""
-        : `<button class="btn" data-action="edit-project" data-id="${ui.projectSelected ?? ""}">Ubah</button>
-           <button class="btn danger" data-action="delete-project" data-id="${ui.projectSelected ?? ""}">Hapus</button>
+        : `<button class="btn" data-action="edit-project" data-id="${ui.projectSelected ?? ""}"${ui.projectSelected ? "" : " disabled"}>Ubah</button>
+           <button class="btn danger" data-action="delete-project" data-id="${ui.projectSelected ?? ""}"${ui.projectSelected ? "" : " disabled"}>Hapus</button>
            <button class="btn primary" data-action="new-project">+ Proyek</button>`}
     </div>
   </header>
@@ -1339,8 +1339,8 @@ function categoriesView() {
   <header class="page-head">
     <div><h1>Kategori Biaya</h1><p>Kategori dan kelompok arus kas yang dipakai seluruh proyek</p></div>
     <div class="head-actions">
-      <button class="btn" data-action="edit-category" data-id="${ui.categorySelected ?? ""}">Ubah</button>
-      <button class="btn danger" data-action="delete-category" data-id="${ui.categorySelected ?? ""}">Hapus</button>
+      <button class="btn" data-action="edit-category" data-id="${ui.categorySelected ?? ""}"${ui.categorySelected ? "" : " disabled"}>Ubah</button>
+      <button class="btn danger" data-action="delete-category" data-id="${ui.categorySelected ?? ""}"${ui.categorySelected ? "" : " disabled"}>Hapus</button>
       <button class="btn primary" data-action="new-category">+ Kategori</button>
     </div>
   </header>
@@ -1411,8 +1411,8 @@ function cashCodesView() {
   <header class="page-head">
     <div><h1>Kode Kas</h1><p>Master kode kas perusahaan — di luar modul proyek, dipakai di cashflow perusahaan dan buku kas proyek</p></div>
     <div class="head-actions">
-      <button class="btn" data-action="edit-cash-code" data-id="${selected ? selected.id : ""}">Ubah</button>
-      <button class="btn danger" data-action="delete-cash-code" data-id="${selected ? selected.id : ""}">Hapus</button>
+      <button class="btn" data-action="edit-cash-code" data-id="${selected ? selected.id : ""}"${selected ? "" : " disabled"}>Ubah</button>
+      <button class="btn danger" data-action="delete-cash-code" data-id="${selected ? selected.id : ""}"${selected ? "" : " disabled"}>Hapus</button>
       <button class="btn primary" data-action="new-cash-code">+ Kode Kas</button>
     </div>
   </header>
@@ -1716,8 +1716,8 @@ function partiesView() {
   <header class="page-head">
     <div><h1>Pihak</h1><p>Master pihak (karyawan, vendor, penerima, PIC) — dipakai di kolom Pihak cashflow untuk laporan pengeluaran per orang atau vendor</p></div>
     <div class="head-actions">
-      <button class="btn" data-action="edit-party" data-id="${selected ? selected.id : ""}">Ubah</button>
-      <button class="btn danger" data-action="delete-party" data-id="${selected ? selected.id : ""}">Hapus</button>
+      <button class="btn" data-action="edit-party" data-id="${selected ? selected.id : ""}"${selected ? "" : " disabled"}>Ubah</button>
+      <button class="btn danger" data-action="delete-party" data-id="${selected ? selected.id : ""}"${selected ? "" : " disabled"}>Hapus</button>
       <button class="btn primary" data-action="new-party">+ Pihak</button>
     </div>
   </header>
@@ -1793,20 +1793,29 @@ function journalsSorted() {
   );
 }
 
+function journalTotals(row) {
+  let debit = 0;
+  let credit = 0;
+  for (const line of row.lines || []) {
+    debit += Number(line.debit) || 0;
+    credit += Number(line.credit) || 0;
+  }
+  return { debit, credit };
+}
+
 function journalView() {
   const rows = journalsSorted();
   let sumDebit = 0;
   let sumCredit = 0;
   for (const row of rows) {
-    for (const line of row.lines || []) {
-      sumDebit += Number(line.debit) || 0;
-      sumCredit += Number(line.credit) || 0;
-    }
+    const totals = journalTotals(row);
+    sumDebit += totals.debit;
+    sumCredit += totals.credit;
   }
 
   return `
   <header class="page-head">
-    <div><h1>Jurnal</h1><p>Jurnal umum perusahaan — setiap entri harus seimbang: total debit sama dengan total kredit</p></div>
+    <div><h1>Jurnal</h1><p>Jurnal umum perusahaan — setiap entri harus seimbang: total debit sama dengan total kredit. Klik nomor bukti untuk melihat rincian akun.</p></div>
     <div class="head-actions">
       <button class="btn primary" data-action="new-journal">+ Jurnal</button>
     </div>
@@ -1815,38 +1824,74 @@ function journalView() {
   <article class="card">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>No. Bukti</th><th>Keterangan</th><th>Kode Akun</th><th>Nama Akun</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>No. Bukti</th><th>Keterangan</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Aksi</th></tr></thead>
         <tbody>
           ${rows.length
             ? rows
                 .map((row) => {
-                  const lines = row.lines || [];
-                  return lines
-                    .map(
-                      (line, index) => `<tr>
-                        ${index === 0 ? `<td rowspan="${lines.length}">${esc(fmtDate(row.date))}</td>
-                        <td rowspan="${lines.length}" class="strong">${esc(row.ref || "—")}</td>
-                        <td rowspan="${lines.length}">${esc(row.description || "")}</td>` : ""}
-                        <td>${esc(line.account)}</td>
-                        <td>${esc(journalAccountName(line.account))}${line.memo ? `<br><small>${esc(line.memo)}</small>` : ""}</td>
-                        <td class="num">${line.debit ? rp(line.debit) : "—"}</td>
-                        <td class="num">${line.credit ? rp(line.credit) : "—"}</td>
-                        ${index === 0 ? `<td rowspan="${lines.length}" class="num">
-                          <button class="btn small" data-action="edit-journal" data-id="${row.id}">Ubah</button>
-                          <button class="btn small danger" data-action="delete-journal" data-id="${row.id}">Hapus</button>
-                        </td>` : ""}
-                      </tr>`,
-                    )
-                    .join("");
+                  const totals = journalTotals(row);
+                  return `<tr>
+                    <td>${esc(fmtDate(row.date))}</td>
+                    <td class="strong"><button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.id}" title="Klik untuk melihat rincian">${esc(row.ref || "—")}</button></td>
+                    <td>${esc(row.description || "")}</td>
+                    <td class="num">${totals.debit ? rp(totals.debit) : "—"}</td>
+                    <td class="num">${totals.credit ? rp(totals.credit) : "—"}</td>
+                    <td class="num">
+                      <button type="button" class="btn small" data-action="edit-journal" data-id="${row.id}">Ubah</button>
+                      <button type="button" class="btn small danger" data-action="delete-journal" data-id="${row.id}">Hapus</button>
+                    </td>
+                  </tr>`;
                 })
                 .join("")
-            : `<tr><td colspan="8"><p class="empty">Belum ada jurnal. Tambahkan lewat tombol + Jurnal.</p></td></tr>`}
+            : `<tr><td colspan="6"><p class="empty">Belum ada jurnal. Tambahkan lewat tombol + Jurnal.</p></td></tr>`}
         </tbody>
       </table>
     </div>
   </article>
 
   <p class="ledger-foot"><span class="summary">${rows.length} jurnal · Total debit ${rp(sumDebit)} · Total kredit ${rp(sumCredit)}</span></p>`;
+}
+
+function openJournalDetail(journalId) {
+  const row = (db.journals || []).find((item) => item.id === Number(journalId));
+  if (!row) return toast("Jurnal tidak ditemukan.", "error");
+  const lines = row.lines || [];
+  const totals = journalTotals(row);
+  const body = `
+    <div class="form-grid">
+      <p class="modal-text"><strong>${esc(fmtDate(row.date))}</strong> · ${esc(row.ref || "—")} · ${esc(row.description || "")}</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Kode Akun</th><th>Nama Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+          <tbody>
+            ${lines
+              .map(
+                (line) => `<tr>
+                  <td>${esc(line.account)}</td>
+                  <td>${esc(journalAccountName(line.account))}</td>
+                  <td>${esc(line.memo || "—")}</td>
+                  <td class="num">${line.debit ? rp(line.debit) : "—"}</td>
+                  <td class="num">${line.credit ? rp(line.credit) : "—"}</td>
+                </tr>`,
+              )
+              .join("")}
+            <tr>
+              <td colspan="3" class="strong">Total</td>
+              <td class="num strong">${rp(totals.debit)}</td>
+              <td class="num strong">${rp(totals.credit)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+
+  showModal({
+    title: `Rincian jurnal ${row.ref || ""}`.trim(),
+    subtitle: "Baris akun COA yang membentuk jurnal ini.",
+    body,
+    submit: "Tutup",
+    onSubmit: async () => {},
+  });
 }
 
 function journalLineRowHtml(line = {}) {
@@ -2257,8 +2302,8 @@ function cashflowView() {
   <div class="ledger-foot">
     <span class="summary" id="cashflow-summary">${cashflowSummaryText()}</span>
     <div class="actions">
-      <button class="btn" data-action="cashflow-edit-selected">Ubah</button>
-      <button class="btn danger" data-action="cashflow-delete-selected">Hapus</button>
+      <button class="btn" data-action="cashflow-edit-selected"${ui.cashflow.selected ? "" : " disabled"}>Ubah</button>
+      <button class="btn danger" data-action="cashflow-delete-selected"${ui.cashflow.selected ? "" : " disabled"}>Hapus</button>
     </div>
   </div>`;
 }
@@ -3158,6 +3203,15 @@ function selectedTransactionId() {
   return ui.ledger.selected;
 }
 
+/* Tombol Ubah/Hapus yang bergantung pada baris terpilih ikut aktif setelah baris dipilih. */
+function setSelectionActions(actions, enabled) {
+  actions.forEach((action) => {
+    document.querySelectorAll(`[data-action="${action}"]`).forEach((button) => {
+      button.disabled = !enabled;
+    });
+  });
+}
+
 async function handleAction(action, element) {
   const id = element.dataset.id ? Number(element.dataset.id) : null;
 
@@ -3349,6 +3403,9 @@ async function handleAction(action, element) {
     case "new-journal":
       return openJournalModal();
 
+    case "view-journal":
+      return openJournalDetail(id);
+
     case "edit-journal":
       if (!id) return toast("Pilih satu jurnal terlebih dahulu.", "error");
       return openJournalModal(id);
@@ -3384,6 +3441,7 @@ async function handleAction(action, element) {
       document.querySelectorAll("#ledger-body tr").forEach((row) => {
         row.classList.toggle("selected", Number(row.dataset.id) === id);
       });
+      setSelectionActions(["edit-selected", "delete-selected"], Boolean(id));
       return;
 
     case "edit-selected": {
@@ -3446,6 +3504,7 @@ async function handleAction(action, element) {
       document.querySelectorAll("#cashflow-body tr").forEach((row) => {
         row.classList.toggle("selected", Number(row.dataset.id) === id);
       });
+      setSelectionActions(["cashflow-edit-selected", "cashflow-delete-selected"], Boolean(id));
       return undefined;
 
     case "cashflow-edit":
@@ -3541,10 +3600,7 @@ async function handleAction(action, element) {
 
     case "select-party":
       ui.partySelected = id;
-      document.querySelectorAll(".view table tbody tr").forEach((row) => {
-        row.classList.toggle("selected", Number(row.dataset.id) === id);
-      });
-      return undefined;
+      return render();
 
     case "edit-party":
       if (!id) return toast("Pilih satu pihak terlebih dahulu.", "error");
@@ -3578,6 +3634,7 @@ async function handleAction(action, element) {
       document.querySelectorAll("#asset-body tr").forEach((row) => {
         row.classList.toggle("selected", Number(row.dataset.id) === id);
       });
+      setSelectionActions(["asset-edit-selected", "asset-delete-selected"], Boolean(id));
       return undefined;
 
     case "asset-edit-selected": {
