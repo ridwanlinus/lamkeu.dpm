@@ -1906,8 +1906,8 @@ function openJournalDetail(journalId) {
   form.querySelector("[data-cancel]").hidden = true;
   form.querySelector("#journal-detail-edit")?.addEventListener("click", () => {
     modal.close();
-    if (row.src_type === "cashflow") return openCashflowModal(row.src_id);
-    if (row.src_type === "transaction") return openTransactionModal(row.src_id);
+    if (row.src_type === "cashflow") return openTransactionForm({ cashflowId: row.src_id });
+    if (row.src_type === "transaction") return openTransactionForm({ transactionId: row.src_id });
     if (row.src_type === "group") return openGroupJournalEdit(row);
     openJournalModal(row.id);
   });
@@ -2376,7 +2376,6 @@ function cashflowView() {
       <p>Cash in dan cash out internal PT. Diande Putra Mandiri — terpisah dari kas proyek</p>
     </div>
     <div class="head-actions">
-      <button class="btn" data-action="cashflow-sync" title="Sinkronkan transaksi cashflow berkode proyek ke Buku Kas Proyek">Sinkron ke Proyek</button>
       <button class="btn" data-action="export-cashflow">Ekspor Excel</button>
       <button class="btn primary" data-action="new-cashflow">+ Transaksi</button>
     </div>
@@ -2833,6 +2832,32 @@ function openCategoryModal(categoryId = null) {
   });
 }
 
+/**
+ * Satu pintu input transaksi untuk semua modul: form yang sama dipakai di
+ * Cashflow Perusahaan, Buku Kas Proyek, dashboard proyek, dan Jurnal.
+ * Data disimpan sebagai cashflow; Buku Kas Proyek dan Jurnal ikut otomatis.
+ * Admin proyek (tanpa akses cashflow) tetap memakai form transaksi proyek.
+ */
+function openTransactionForm({ cashflowId = null, transactionId = null, projectId = null } = {}) {
+  if (isProjectAdmin()) {
+    const linked = cashflowId
+      ? (db.transactions || []).find((t) => Number(t.cashflow_id) === Number(cashflowId))
+      : null;
+    return openTransactionModal(transactionId ?? linked?.id ?? null, projectId);
+  }
+  if (cashflowId) return openCashflowModal(cashflowId);
+  const trx = transactionId ? (db.transactions || []).find((t) => t.id === Number(transactionId)) : null;
+  if (trx) {
+    if (trx.cashflow_id && (db.cashflow || []).some((c) => c.id === Number(trx.cashflow_id))) {
+      return openCashflowModal(trx.cashflow_id);
+    }
+    return openTransactionModal(trx.id);
+  }
+  const project = projectId ? projectById(projectId) : null;
+  const preset = project ? { projectCode: shortProjectCode(project) } : {};
+  return openCashflowModal(null, preset);
+}
+
 function openCashflowModal(cashflowId = null, preset = {}) {
   const row = cashflowId ? (db.cashflow || []).find((item) => item.id === Number(cashflowId)) : null;
   const kind = row?.kind ?? "masuk";
@@ -2861,7 +2886,7 @@ function openCashflowModal(cashflowId = null, preset = {}) {
       .join("");
   const selectedCashCode = String(row?.cash_code || preset?.cashCode || "").toUpperCase();
   const cashCodes = [...new Set([...cashflowCashCodes(), ...(selectedCashCode ? [selectedCashCode] : [])])];
-  const selectedProject = String(row?.project_code || "").toUpperCase();
+  const selectedProject = String(row?.project_code || preset?.projectCode || "").toUpperCase();
   const selectedParty = row?.party_id ? Number(row.party_id) : "";
   const selectedRole = row?.party_role === "pic" ? "pic" : "penerima";
 
@@ -2870,8 +2895,8 @@ function openCashflowModal(cashflowId = null, preset = {}) {
       <div class="field-row">
         ${field("Tanggal", `<input type="date" name="date" id="f-date" value="${row?.date ?? todayIso()}">`)}
         ${field("Jenis", `<select name="kind" id="f-kind">
-          <option value="masuk"${kind === "masuk" ? " selected" : ""}>Cash In (uang masuk)</option>
-          <option value="keluar"${kind === "keluar" ? " selected" : ""}>Cash Out (uang keluar)</option>
+          <option value="masuk"${kind === "masuk" ? " selected" : ""}>Uang masuk</option>
+          <option value="keluar"${kind === "keluar" ? " selected" : ""}>Uang keluar</option>
         </select>`)}
       </div>
       <div class="field-row">
@@ -2879,7 +2904,7 @@ function openCashflowModal(cashflowId = null, preset = {}) {
           <option value="">— Pilih kode kas —</option>
           ${cashCodes.map((code) => `<option value="${esc(code)}"${selectedCashCode === code ? " selected" : ""}>${esc(code)}${cashCodeByName(code)?.name ? ` — ${esc(cashCodeByName(code).name)}` : ""}</option>`).join("")}
         </select>`)}
-        ${field("Kode proyek (opsional)", `<select name="project_code" id="f-project_code">
+        ${field("Proyek (opsional)", `<select name="project_code" id="f-project_code">
           <option value="">— Tidak terkait proyek —</option>
           ${projectCodes.map((code) => `<option value="${esc(code)}"${selectedProject === code ? " selected" : ""}>${esc(code)}</option>`).join("")}
         </select>`)}
@@ -2906,9 +2931,9 @@ function openCashflowModal(cashflowId = null, preset = {}) {
     </div>`;
 
   const form = showModal({
-    title: row ? "Ubah transaksi cashflow" : "Transaksi cashflow baru",
+    title: row ? "Ubah transaksi" : "Transaksi baru",
     subtitle:
-      "Khusus kas perusahaan (bukan proyek). Nominal selalu positif; jenis menentukan arah cash in atau cash out. Kode kas dan pihak diambil dari master (menu Kode Kas dan Pihak).",
+      "Satu form untuk semua modul. Bila kode proyek diisi, transaksi otomatis masuk Buku Kas Proyek; jurnal juga ikut otomatis. Nominal selalu positif; jenis menentukan uang masuk atau keluar.",
     body,
     onSubmit: async (element) => {
       const data = new FormData(element);
@@ -2937,7 +2962,7 @@ function openCashflowModal(cashflowId = null, preset = {}) {
         await api("/cashflow", { method: "POST", body: payload });
       }
       await reload();
-      toast(row ? "Transaksi cashflow diperbarui." : `Transaksi ${cashflowKindLabel(payload.kind)} ${rp(payload.amount)} disimpan.`);
+      toast(row ? "Transaksi diperbarui." : `Transaksi ${cashflowKindLabel(payload.kind)} ${rp(payload.amount)} disimpan.`);
     },
   });
 
@@ -3566,11 +3591,13 @@ async function handleAction(action, element) {
     }
 
     case "new-transaction":
-      return openTransactionModal(null, ui.view === "ledger" ? ui.ledger.projectId : ui.projectId);
+      return openTransactionForm({
+        projectId: ui.view === "ledger" ? ui.ledger.projectId : ui.projectId,
+      });
 
     case "edit-transaction":
       if (!id) return undefined;
-      return openTransactionModal(id);
+      return openTransactionForm({ transactionId: id });
 
     case "select-transaction":
       ui.ledger.selected = id;
@@ -3583,7 +3610,7 @@ async function handleAction(action, element) {
     case "edit-selected": {
       const trxId = selectedTransactionId();
       if (!trxId) return toast("Pilih satu transaksi terlebih dahulu.", "error");
-      return openTransactionModal(trxId);
+      return openTransactionForm({ transactionId: trxId });
     }
 
     case "delete-selected": {
