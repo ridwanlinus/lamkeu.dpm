@@ -1854,15 +1854,20 @@ function openJournalDetail(journalId) {
   const lines = row.lines || [];
   const totals = journalTotals(row);
   const body = `
-    <div class="form-grid">
-      <p class="modal-text"><strong>${esc(fmtDate(row.date))}</strong> · ${esc(row.ref || "—")} · ${esc(row.description || "")}</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap">
+    <div class="journal-detail">
+      <div class="journal-detail-actions">
         <button type="button" class="btn small" id="journal-detail-edit">Ubah</button>
         <button type="button" class="btn small danger" id="journal-detail-delete">Hapus</button>
+        <button type="button" class="btn small" id="journal-detail-print">Print</button>
+      </div>
+      <div class="journal-detail-meta">
+        <div><span>Tanggal</span><strong>${esc(fmtDate(row.date))}</strong></div>
+        <div><span>No. Bukti</span><strong>${esc(row.ref || "—")}</strong></div>
+        <div><span>Keterangan</span><strong>${esc(row.description || "—")}</strong></div>
       </div>
       <div class="table-wrap">
-        <table>
-          <thead><tr><th>Kode Akun</th><th>Nama Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+        <table class="journal-detail-table">
+          <thead><tr><th>Kode</th><th>Nama Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
           <tbody>
             ${lines
               .map(
@@ -1875,10 +1880,10 @@ function openJournalDetail(journalId) {
                 </tr>`,
               )
               .join("")}
-            <tr>
-              <td colspan="3" class="strong">Total</td>
-              <td class="num strong">${rp(totals.debit)}</td>
-              <td class="num strong">${rp(totals.credit)}</td>
+            <tr class="total">
+              <td colspan="3">Total</td>
+              <td class="num">${rp(totals.debit)}</td>
+              <td class="num">${rp(totals.credit)}</td>
             </tr>
           </tbody>
         </table>
@@ -1892,6 +1897,8 @@ function openJournalDetail(journalId) {
     submit: "Tutup",
     onSubmit: async () => {},
   });
+  form.classList.add("modal-card-wide");
+  form.querySelector("[data-cancel]").hidden = true;
   form.querySelector("#journal-detail-edit").addEventListener("click", () => {
     modal.close();
     openJournalModal(row.id);
@@ -1911,6 +1918,63 @@ function openJournalDetail(journalId) {
       toast(err.message, "error");
     }
   });
+  form.querySelector("#journal-detail-print").addEventListener("click", () => printJournal(row));
+}
+
+/** Cetak rincian jurnal: hanya area cetak yang tampil, sisanya disembunyikan lewat CSS print. */
+function printJournal(row) {
+  if (!row) return;
+  const lines = row.lines || [];
+  const totals = journalTotals(row);
+  let area = document.getElementById("print-area");
+  if (!area) {
+    area = document.createElement("div");
+    area.id = "print-area";
+    area.className = "print-area";
+    document.body.appendChild(area);
+  }
+  area.innerHTML = `
+    <div class="print-kop">
+      <img src="/assets/logo.png" alt="Logo">
+      <div>
+        <strong>PT. DIANDE PUTRA MANDIRI</strong>
+        <span>Rincian Jurnal Umum</span>
+      </div>
+    </div>
+    <table class="print-meta">
+      <tr><td>Tanggal</td><td>: ${esc(fmtDate(row.date))}</td></tr>
+      <tr><td>No. Bukti</td><td>: ${esc(row.ref || "—")}</td></tr>
+      <tr><td>Keterangan</td><td>: ${esc(row.description || "—")}</td></tr>
+    </table>
+    <table class="print-table">
+      <thead><tr><th>Kode Akun</th><th>Nama Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+      <tbody>
+        ${lines
+          .map(
+            (line) => `<tr>
+              <td>${esc(line.account)}</td>
+              <td>${esc(journalAccountName(line.account))}</td>
+              <td>${esc(line.memo || "—")}</td>
+              <td class="num">${line.debit ? rp(line.debit) : "—"}</td>
+              <td class="num">${line.credit ? rp(line.credit) : "—"}</td>
+            </tr>`,
+          )
+          .join("")}
+        <tr class="total">
+          <td colspan="3">Total</td>
+          <td class="num">${rp(totals.debit)}</td>
+          <td class="num">${rp(totals.credit)}</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="print-foot">Dicetak ${esc(new Date().toLocaleString("id-ID"))}</p>`;
+  document.body.classList.add("printing-journal");
+  window.addEventListener(
+    "afterprint",
+    () => document.body.classList.remove("printing-journal"),
+    { once: true },
+  );
+  window.print();
 }
 
 function journalLineRowHtml(line = {}) {
