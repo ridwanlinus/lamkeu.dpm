@@ -886,6 +886,19 @@ function categoryOptions(kind, selected) {
 
 /* -------------------------------------------------------------------- layar */
 
+/** Tab menu proyek: Ringkasan, Dashboard, Buku Kas, Master dalam satu menu. */
+function projectHubTabs(active) {
+  const tabs = [
+    ["overview", "Ringkasan"],
+    ["project", "Dashboard"],
+    ["ledger", "Buku Kas"],
+    ["projects", "Master"],
+  ].filter(([route]) => !isProjectAdmin() || PROJECT_ADMIN_VIEWS.has(route));
+  return `<nav class="hub-tabs" aria-label="Menu proyek">${tabs
+    .map(([route, label]) => `<a href="#/${route}" class="${active === route ? "active" : ""}">${label}</a>`)
+    .join("")}</nav>`;
+}
+
 function overviewView() {
   const period = ui.period;
   const totals = grandTotals(period);
@@ -895,8 +908,9 @@ function overviewView() {
   const budgeted = totals.rows.filter((p) => p.budget > 0).length;
 
   return `
+  ${projectHubTabs("overview")}
   <header class="page-head">
-    <div><h1>Dashboard Semua Proyek</h1><p>Ringkasan keuangan seluruh proyek PT. Diande Putra Mandiri</p></div>
+    <div><h1>Ringkasan Semua Proyek</h1><p>Ringkasan keuangan seluruh proyek PT. Diande Putra Mandiri</p></div>
     <div class="head-actions">
       <select data-action="period" aria-label="Periode laporan">${periodOptions(period)}</select>
       <button class="btn" data-action="export-overview">Ekspor Excel</button>
@@ -987,7 +1001,7 @@ function overviewView() {
 
 function projectView() {
   if (!db.projects.length) {
-    return `<header class="page-head">
+    return `${projectHubTabs("project")}<header class="page-head">
         <div><h1>Dashboard Proyek</h1><p>Kinerja biaya, serapan anggaran, dan arus kas per proyek</p></div>
       </header>
       <div class="empty-state">
@@ -1013,6 +1027,7 @@ function projectView() {
     : monthRangeLabel(project.start_date, project.end_date);
 
   return `
+  ${projectHubTabs("project")}
   <header class="page-head">
     <div><h1>Dashboard Proyek</h1><p>Kinerja biaya, serapan anggaran, dan arus kas per proyek</p></div>
     <div class="head-actions">
@@ -1208,6 +1223,7 @@ function ledgerView() {
   const project = ui.ledger.projectId ? projectById(ui.ledger.projectId) : null;
   const scoped = Boolean(project);
   return `
+  ${projectHubTabs("ledger")}
   <header class="page-head">
     <div>
       <h1>Buku Kas Proyek</h1>
@@ -1266,6 +1282,7 @@ function projectsView() {
   const totalBudget = rows.reduce((sum, p) => sum + p.budget, 0);
   const totalSpend = rows.reduce((sum, p) => sum + p.keluar, 0);
   return `
+  ${projectHubTabs("projects")}
   <header class="page-head">
     <div><h1>Master Proyek</h1><p>Daftar proyek DPM beserta anggaran dan serapannya</p></div>
     <div class="head-actions">
@@ -1935,6 +1952,20 @@ function openGroupJournalEdit(row) {
     .map((id) => (db.cashflow || []).find((item) => item.id === Number(id)))
     .filter(Boolean);
   if (!sources.length) return toast("Transaksi sumber tidak ditemukan.", "error");
+  if (sources.length === 1) return openCashflowModal(sources[0].id);
+  /* Semua baris dengan header sama (tanggal, jenis, kode kas, proyek, pihak)
+     disunting sebagai satu form berbaris seperti JU-139. */
+  const base = sources[0];
+  const sameHeader = sources.every(
+    (t) =>
+      t.date === base.date &&
+      t.kind === base.kind &&
+      String(t.cash_code || "") === String(base.cash_code || "") &&
+      String(t.project_code || "") === String(base.project_code || "") &&
+      Number(t.party_id || 0) === Number(base.party_id || 0) &&
+      String(t.party_role || "") === String(base.party_role || ""),
+  );
+  if (sameHeader) return openCashflowModal(null, { rows: sources });
   const body = `
     <div class="journal-detail">
       <p class="modal-text">Pilih transaksi yang mau diubah. Perubahan langsung memperbarui jurnal gabungan.</p>
@@ -2372,8 +2403,8 @@ function cashflowView() {
   return `
   <header class="page-head">
     <div>
-      <h1>Cashflow Perusahaan</h1>
-      <p>Cash in dan cash out internal PT. Diande Putra Mandiri — terpisah dari kas proyek</p>
+      <h1>Transaksi</h1>
+      <p>Semua transaksi kas perusahaan dan proyek dalam satu daftar. Bila proyek diisi, transaksi otomatis masuk Buku Kas Proyek; jurnal juga otomatis.</p>
     </div>
     <div class="head-actions">
       <button class="btn" data-action="export-cashflow">Ekspor Excel</button>
@@ -2542,6 +2573,7 @@ function initCashflowCarousel() {
 }
 
 const VIEWS = {
+  transactions: cashflowView,
   overview: overviewView,
   project: projectView,
   ledger: ledgerView,
@@ -2858,9 +2890,34 @@ function openTransactionForm({ cashflowId = null, transactionId = null, projectI
   return openCashflowModal(null, preset);
 }
 
+/** Baris rincian transaksi: akun COA, nominal, keterangan. */
+function txLineRowHtml(line = {}) {
+  const all = db.categories || [];
+  const out = all.filter((c) => c.kind === "pengeluaran").map((c) => c.name);
+  const inc = all.filter((c) => c.kind === "pemasukan").map((c) => c.name);
+  const known = new Set([...out, ...inc]);
+  const extra = line.category && !known.has(line.category) ? [line.category] : [];
+  const opt = (name) => `<option value="${esc(name)}"${line.category === name ? " selected" : ""}>${esc(name)}</option>`;
+  return `<div class="tx-line"${line.rowId ? ` data-row-id="${line.rowId}"` : ""} style="display:grid;grid-template-columns:minmax(180px,2fr) 1fr minmax(150px,1.5fr) auto;gap:8px;align-items:end;margin-bottom:8px">
+    <div class="field"><label>Akun COA</label><select name="account" class="tx-account">
+      <option value="">— Pilih akun —</option>
+      ${out.length ? `<optgroup label="Pengeluaran">${out.map(opt).join("")}</optgroup>` : ""}
+      ${inc.length ? `<optgroup label="Pemasukan">${inc.map(opt).join("")}</optgroup>` : ""}
+      ${extra.length ? `<optgroup label="Lainnya">${extra.map(opt).join("")}</optgroup>` : ""}
+    </select></div>
+    <div class="field"><label>Nominal</label><input type="text" name="tamount" data-money inputmode="numeric" value="${line.amount ? num(line.amount) : ""}" placeholder="0"></div>
+    <div class="field"><label>Keterangan</label><input type="text" name="tdescription" value="${esc(line.description || "")}" placeholder="Contoh: Sarung tangan"></div>
+    <button type="button" class="btn small danger tx-remove" title="Hapus baris">×</button>
+  </div>`;
+}
+
 function openCashflowModal(cashflowId = null, preset = {}) {
-  const row = cashflowId ? (db.cashflow || []).find((item) => item.id === Number(cashflowId)) : null;
-  const kind = row?.kind ?? "masuk";
+  const presetRows = Array.isArray(preset?.rows) ? preset.rows.filter(Boolean) : [];
+  const single = cashflowId ? (db.cashflow || []).find((item) => item.id === Number(cashflowId)) : null;
+  const rows = presetRows.length ? presetRows : single ? [single] : [];
+  const row = rows[0] || null;
+  const multi = rows.length > 1;
+  const kind = row?.kind ?? preset?.kind ?? "masuk";
   const projectCodes = [
     ...new Set([
       ...(db.projects || []).map(shortProjectCode).filter(Boolean),
@@ -2870,25 +2927,11 @@ function openCashflowModal(cashflowId = null, preset = {}) {
   const parties = [...(db.parties || [])].sort((a, b) =>
     String(a.name || "").localeCompare(String(b.name || ""), "id"),
   );
-  const masterOut = (db.categories || []).filter((item) => item.kind === "pengeluaran").map((item) => item.name);
-  const masterIn = (db.categories || []).filter((item) => item.kind === "pemasukan").map((item) => item.name);
-  const legacy = [
-    ...new Set([
-      ...CASHFLOW_CATEGORIES,
-      ...(db.cashflow || []).map((item) => item.category).filter(Boolean),
-      ...(row?.category ? [row.category] : []),
-    ]),
-  ].filter((name) => !masterOut.includes(name) && !masterIn.includes(name));
-  const selectedCategory = row?.category || "";
-  const categoryOptions = (list) =>
-    list
-      .map((name) => `<option value="${esc(name)}"${selectedCategory === name ? " selected" : ""}>${esc(name)}</option>`)
-      .join("");
   const selectedCashCode = String(row?.cash_code || preset?.cashCode || "").toUpperCase();
   const cashCodes = [...new Set([...cashflowCashCodes(), ...(selectedCashCode ? [selectedCashCode] : [])])];
   const selectedProject = String(row?.project_code || preset?.projectCode || "").toUpperCase();
-  const selectedParty = row?.party_id ? Number(row.party_id) : "";
-  const selectedRole = row?.party_role === "pic" ? "pic" : "penerima";
+  const selectedParty = row?.party_id ? Number(row.party_id) : preset?.partyId ? Number(preset.partyId) : "";
+  const selectedRole = row?.party_role === "pic" ? "pic" : row ? "penerima" : preset?.partyRole === "pic" ? "pic" : "penerima";
 
   const body = `
     <div class="form-grid">
@@ -2915,110 +2958,117 @@ function openCashflowModal(cashflowId = null, preset = {}) {
           ${parties.map((party) => `<option value="${party.id}"${String(selectedParty) === String(party.id) ? " selected" : ""}>${esc(party.name)} (${esc(party.type || "Lainnya")})</option>`).join("")}
         </select>`)}
         ${field("Peran pihak", `<select name="party_role" id="f-party_role">
-          ${PARTY_ROLES.map(([value, label]) => `<option value="${value}"${selectedRole === value ? " selected" : ""}>${label}</option>`).join("")}
+          ${PARTY_ROLES.map(([value, label]) => `<option value="${value}"${selectedRole === value ? " selected" : ""}>${esc(label)}</option>`).join("")}
         </select>`)}
       </div>
-      ${field("Kategori (COA)", `<select name="category" id="f-category">
-        <option value="">— Tentukan otomatis dari keterangan —</option>
-        <optgroup label="Kategori COA — pengeluaran">${categoryOptions(masterOut)}</optgroup>
-        <optgroup label="Kategori COA — pemasukan">${categoryOptions(masterIn)}</optgroup>
-        ${legacy.length ? `<optgroup label="Kategori lama">${categoryOptions(legacy)}</optgroup>` : ""}
-      </select>
-      <small class="field-note" id="f-category-note">Kategori COA dipilih otomatis dari keterangan; bisa diubah manual.</small>`)}
-      ${field("Nominal", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="${row ? num(row.amount) : ""}" placeholder="0">`)}
-      ${field("Keterangan", textInput("description", row?.description ?? "", "Contoh: Pembayaran gaji staf kantor"))}
-      ${field("No. referensi", textInput("ref", row?.ref ?? "", "Opsional — bukti kas / transfer"))}
-    </div>`;
+    </div>
+    <div class="field">
+      <label>Rincian transaksi (satu baris = satu item; digabung otomatis di Jurnal bila tanggal, akun COA, kode kas, dan arahnya sama)</label>
+      <div id="tx-lines">
+        ${rows.length
+          ? rows
+              .map((r) =>
+                txLineRowHtml({ rowId: r.id, category: r.category, amount: r.amount, description: r.description }),
+              )
+              .join("")
+          : txLineRowHtml({})}
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn small" id="tx-add-line">+ Tambah baris</button>
+        <small id="tx-total"></small>
+      </div>
+    </div>
+    ${multi ? "" : field("No. referensi", textInput("ref", row?.ref ?? "", "Opsional — bukti kas / transfer"))}`;
 
   const form = showModal({
     title: row ? "Ubah transaksi" : "Transaksi baru",
     subtitle:
-      "Satu form untuk semua modul. Bila kode proyek diisi, transaksi otomatis masuk Buku Kas Proyek; jurnal juga ikut otomatis. Nominal selalu positif; jenis menentukan uang masuk atau keluar.",
+      "Satu form untuk semua modul: transaksi masuk ke Transaksi, Buku Kas Proyek (bila proyek diisi), dan Jurnal otomatis. Tambah baris bila satu transaksi berisi beberapa item.",
     body,
     onSubmit: async (element) => {
       const data = new FormData(element);
-      const payload = {
+      const header = {
         date: data.get("date"),
         kind: data.get("kind"),
-        project_code: data.get("project_code"),
+        project_code: data.get("project_code") || "",
         cash_code: data.get("cash_code"),
         party_id: data.get("party_id") ? Number(data.get("party_id")) : null,
         party_role: data.get("party_role"),
-        category: data.get("category"),
-        amount: money(data.get("amount")),
-        description: data.get("description"),
-        ref: data.get("ref"),
+        ref: multi ? "" : data.get("ref") || "",
       };
-      if (!payload.date) throw new Error("Tanggal wajib diisi.");
-      if (!payload.cash_code) throw new Error("Pilih kode kas terlebih dahulu.");
-      if (!payload.party_id) throw new Error("Pilih pihak terlebih dahulu. Tambah pihak di menu Pihak bila belum ada.");
-      if (!payload.description && !payload.category) {
-        throw new Error("Isi keterangan agar kategori COA bisa ditentukan.");
+      if (!header.date) throw new Error("Tanggal wajib diisi.");
+      if (!header.cash_code) throw new Error("Pilih kode kas terlebih dahulu.");
+      if (!header.party_id) throw new Error("Pilih pihak terlebih dahulu. Tambah pihak di menu Pihak bila belum ada.");
+      const lines = [...element.querySelectorAll("#tx-lines .tx-line")].map((el) => ({
+        rowId: el.dataset.rowId ? Number(el.dataset.rowId) : null,
+        category: el.querySelector(".tx-account").value,
+        amount: money(el.querySelector('[name="tamount"]').value),
+        description: el.querySelector('[name="tdescription"]').value.trim(),
+      }));
+      if (!lines.length) throw new Error("Isi minimal satu baris transaksi.");
+      lines.forEach((line, index) => {
+        if (!line.category) throw new Error(`Baris ${index + 1}: pilih akun COA.`);
+        if (line.amount <= 0) throw new Error(`Baris ${index + 1}: nominal harus lebih besar dari nol.`);
+        if (!line.description) line.description = line.category;
+      });
+      const keptIds = new Set(lines.filter((line) => line.rowId).map((line) => line.rowId));
+      for (const old of rows) {
+        if (!keptIds.has(Number(old.id))) await api(`/cashflow/${old.id}`, { method: "DELETE" });
       }
-      if (payload.amount <= 0) throw new Error("Nominal harus lebih besar dari nol.");
-      if (row) {
-        await api(`/cashflow/${row.id}`, { method: "PUT", body: payload });
-      } else {
-        await api("/cashflow", { method: "POST", body: payload });
+      let created = 0;
+      for (const line of lines) {
+        const old = line.rowId ? rows.find((r) => Number(r.id) === Number(line.rowId)) : null;
+        const payload = {
+          date: header.date,
+          kind: header.kind,
+          project_code: header.project_code,
+          cash_code: header.cash_code,
+          party_id: header.party_id,
+          party_role: header.party_role,
+          category: line.category,
+          amount: line.amount,
+          description: line.description,
+          ref: line.rowId ? (multi ? old?.ref ?? "" : header.ref) : created === 0 ? header.ref : "",
+        };
+        if (line.rowId) {
+          await api(`/cashflow/${line.rowId}`, { method: "PUT", body: payload });
+        } else {
+          await api("/cashflow", { method: "POST", body: payload });
+          created += 1;
+        }
       }
       await reload();
-      toast(row ? "Transaksi diperbarui." : `Transaksi ${cashflowKindLabel(payload.kind)} ${rp(payload.amount)} disimpan.`);
+      toast(row ? "Transaksi diperbarui." : `Transaksi ${cashflowKindLabel(header.kind)} ${rp(lines.reduce((sum, line) => sum + line.amount, 0))} disimpan.`);
     },
   });
 
-  /* Kategori COA ditentukan otomatis dari keterangan; pengguna tetap bisa memilih manual. */
-  const categorySelect = form.querySelector("#f-category");
-  const descriptionInput = form.querySelector("#f-description");
-  const kindSelect = form.querySelector("#f-kind");
-  const projectSelect = form.querySelector("#f-project_code");
-  const cashSelect = form.querySelector("#f-cash_code");
-  const categoryNote = form.querySelector("#f-category-note");
-  const noteDefault = "Kategori COA dipilih otomatis dari keterangan; bisa diubah manual.";
-  let categoryTouched = Boolean(row?.category);
-  let guessTimer = null;
-  let guessSeq = 0;
-  const guessCategory = async () => {
-    if (categoryTouched) return;
-    const description = descriptionInput.value.trim();
-    if (!description) {
-      categoryNote.textContent = noteDefault;
-      return;
+  const container = form.querySelector("#tx-lines");
+  const totalEl = form.querySelector("#tx-total");
+  const updateTotal = () => {
+    let total = 0;
+    for (const el of container.querySelectorAll(".tx-line")) {
+      total += money(el.querySelector('[name="tamount"]').value);
     }
-    const seq = ++guessSeq;
-    try {
-      const result = await api("/cashflow/kategori", {
-        method: "POST",
-        body: {
-          kind: kindSelect.value,
-          description,
-          project_code: projectSelect?.value || "",
-          cash_code: cashSelect?.value || "",
-        },
-      });
-      if (seq !== guessSeq || categoryTouched) return;
-      if (result?.category && [...categorySelect.options].some((opt) => opt.value === result.category)) {
-        categorySelect.value = result.category;
-        categoryNote.textContent = `Kategori otomatis dari keterangan: ${result.category}`;
+    totalEl.textContent = `Total ${rp(total)}`;
+  };
+  const wire = (el) => {
+    el.querySelector(".tx-remove").addEventListener("click", () => {
+      if (container.querySelectorAll(".tx-line").length <= 1) {
+        toast("Minimal satu baris transaksi.", "error");
+        return;
       }
-    } catch {
-      categoryNote.textContent = noteDefault;
-    }
+      el.remove();
+      updateTotal();
+    });
+    el.querySelectorAll("input").forEach((input) => input.addEventListener("input", updateTotal));
   };
-  const scheduleGuess = () => {
-    clearTimeout(guessTimer);
-    guessTimer = setTimeout(guessCategory, 350);
-  };
-  descriptionInput.addEventListener("input", scheduleGuess);
-  kindSelect.addEventListener("change", scheduleGuess);
-  projectSelect?.addEventListener("change", scheduleGuess);
-  cashSelect?.addEventListener("change", scheduleGuess);
-  categorySelect.addEventListener("change", () => {
-    categoryTouched = categorySelect.value !== "";
-    categoryNote.textContent = categoryTouched
-      ? "Kategori dipilih manual. Pilih opsi otomatis untuk menentukan lagi dari keterangan."
-      : noteDefault;
-    if (!categoryTouched) scheduleGuess();
+  container.querySelectorAll(".tx-line").forEach(wire);
+  form.querySelector("#tx-add-line").addEventListener("click", () => {
+    container.insertAdjacentHTML("beforeend", txLineRowHtml({}));
+    wire(container.lastElementChild);
+    updateTotal();
   });
+  updateTotal();
 }
 
 function openAssetModal(assetId = null) {
@@ -3340,9 +3390,14 @@ function toast(message, tone = "ok") {
 function render() {
   document.getElementById("view").innerHTML = VIEWS[ui.view]();
   document.querySelectorAll(".nav a").forEach((link) => {
-    link.hidden = isProjectAdmin() && !PROJECT_ADMIN_VIEWS.has(link.dataset.route);
-    const route = link.dataset.route;
-    link.classList.toggle("active", route === ui.view || (ui.view === "cash-code" && route === "cash-codes"));
+    const routes = String(link.dataset.routes || link.dataset.route || "")
+      .split(",")
+      .map((route) => route.trim())
+      .filter(Boolean);
+    link.hidden = isProjectAdmin() && !routes.some((route) => PROJECT_ADMIN_VIEWS.has(route));
+    const active =
+      routes.includes(ui.view) || (ui.view === "cash-code" && routes.includes("cash-codes"));
+    link.classList.toggle("active", active);
   });
   document.getElementById("stat-count").textContent = num(db.transactions.length);
   const limit = me && me.role !== "owner" && Number(me.maxProjects) > 0 ? ` / ${me.maxProjects}` : "";
@@ -4074,9 +4129,10 @@ function initMobileNav() {
 
 function routeFromHash(autoOpenGroups = false) {
   const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  /* Tanpa hash: cashflow perusahaan, atau buku kas proyek untuk admin proyek. */
-  const home = isProjectAdmin() ? "ledger" : "cashflow";
-  const name = parts[0] || home;
+  /* Tanpa hash: Transaksi untuk pemilik, atau buku kas proyek untuk admin proyek. */
+  const home = isProjectAdmin() ? "ledger" : "transactions";
+  const rawName = parts[0] || home;
+  const name = rawName === "cashflow" ? "transactions" : rawName;
   ui.view = Object.hasOwn(VIEWS, name) ? name : home;
   if (isProjectAdmin() && !PROJECT_ADMIN_VIEWS.has(ui.view)) ui.view = "ledger";
 
@@ -4089,7 +4145,7 @@ function routeFromHash(autoOpenGroups = false) {
     ui.ledger.projectId = id && projectById(id) ? id : null;
     ui.ledger.selected = null;
   }
-  if (ui.view === "cashflow") {
+  if (ui.view === "cashflow" || ui.view === "transactions") {
     ui.cashflow.selected = null;
   }
   if (ui.view === "assets") {
@@ -4142,7 +4198,7 @@ async function boot() {
   initProjectNav();
   initMobileNav();
   window.addEventListener("hashchange", () => routeFromHash(true));
-  if (!location.hash) location.replace(isProjectAdmin() ? "#/ledger" : "#/cashflow");
+  if (!location.hash) location.replace(isProjectAdmin() ? "#/ledger" : "#/transactions");
   routeFromHash();
   if (me?.role === "owner") loadUsers().catch(() => {});
 }

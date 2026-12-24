@@ -966,3 +966,17 @@ tr.selected:hover td { background: #dcebff; }
   .print-table tr.total td { font-weight: 700; border-top: 2px solid #000000; border-bottom: 3px double #000000; }
   .print-foot { margin-top: 12px; font-size: 10px; color: #555555; }
 }
+
+/* --------------------------------------------------- tab menu proyek */
+.hub-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.hub-tabs a {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #2a3565;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 13px;
+  border: 1px solid #d9deea;
+}
+.hub-tabs a.active { background: #2a3565; color: #ffffff; border-color: #2a3565; }
