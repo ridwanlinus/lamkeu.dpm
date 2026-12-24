@@ -886,19 +886,6 @@ function categoryOptions(kind, selected) {
 
 /* -------------------------------------------------------------------- layar */
 
-/** Tab menu proyek: Ringkasan, Dashboard, Buku Kas, Master dalam satu menu. */
-function projectHubTabs(active) {
-  const tabs = [
-    ["overview", "Ringkasan"],
-    ["project", "Dashboard"],
-    ["ledger", "Buku Kas"],
-    ["projects", "Master"],
-  ].filter(([route]) => !isProjectAdmin() || PROJECT_ADMIN_VIEWS.has(route));
-  return `<nav class="hub-tabs" aria-label="Menu proyek">${tabs
-    .map(([route, label]) => `<a href="#/${route}" class="${active === route ? "active" : ""}">${label}</a>`)
-    .join("")}</nav>`;
-}
-
 function overviewView() {
   const period = ui.period;
   const totals = grandTotals(period);
@@ -908,7 +895,6 @@ function overviewView() {
   const budgeted = totals.rows.filter((p) => p.budget > 0).length;
 
   return `
-  ${projectHubTabs("overview")}
   <header class="page-head">
     <div><h1>Ringkasan Semua Proyek</h1><p>Ringkasan keuangan seluruh proyek PT. Diande Putra Mandiri</p></div>
     <div class="head-actions">
@@ -1001,7 +987,7 @@ function overviewView() {
 
 function projectView() {
   if (!db.projects.length) {
-    return `${projectHubTabs("project")}<header class="page-head">
+    return `<header class="page-head">
         <div><h1>Dashboard Proyek</h1><p>Kinerja biaya, serapan anggaran, dan arus kas per proyek</p></div>
       </header>
       <div class="empty-state">
@@ -1027,7 +1013,6 @@ function projectView() {
     : monthRangeLabel(project.start_date, project.end_date);
 
   return `
-  ${projectHubTabs("project")}
   <header class="page-head">
     <div><h1>Dashboard Proyek</h1><p>Kinerja biaya, serapan anggaran, dan arus kas per proyek</p></div>
     <div class="head-actions">
@@ -1223,7 +1208,6 @@ function ledgerView() {
   const project = ui.ledger.projectId ? projectById(ui.ledger.projectId) : null;
   const scoped = Boolean(project);
   return `
-  ${projectHubTabs("ledger")}
   <header class="page-head">
     <div>
       <h1>Buku Kas Proyek</h1>
@@ -1282,7 +1266,6 @@ function projectsView() {
   const totalBudget = rows.reduce((sum, p) => sum + p.budget, 0);
   const totalSpend = rows.reduce((sum, p) => sum + p.keluar, 0);
   return `
-  ${projectHubTabs("projects")}
   <header class="page-head">
     <div><h1>Master Proyek</h1><p>Daftar proyek DPM beserta anggaran dan serapannya</p></div>
     <div class="head-actions">
@@ -3399,6 +3382,10 @@ function render() {
       routes.includes(ui.view) || (ui.view === "cash-code" && routes.includes("cash-codes"));
     link.classList.toggle("active", active);
   });
+  document.querySelectorAll(".nav-module").forEach((module) => {
+    const visible = [...module.querySelectorAll("a")].some((link) => !link.hidden);
+    module.hidden = !visible;
+  });
   document.getElementById("stat-count").textContent = num(db.transactions.length);
   const limit = me && me.role !== "owner" && Number(me.maxProjects) > 0 ? ` / ${me.maxProjects}` : "";
   document.getElementById("stat-projects").textContent = `${db.projects.length}${limit} proyek`;
@@ -4069,36 +4056,63 @@ document.addEventListener("input", (event) => {
 
 /* ------------------------------------------------------------- gulung menu */
 
-const NAV_PROJECT_KEY = "lk.navProjectOpen";
-const PROJECT_VIEWS = new Set(["overview", "project", "ledger", "projects", "categories"]);
+const NAV_MODULE_KEY = "lk.navModuleOpen";
+/* Submodul tiap modul: menentukan modul yang terbuka saat halaman dibuka. */
+const VIEW_MODULE = {
+  transactions: "transaction",
+  ledger: "transaction",
+  overview: "dashboard",
+  project: "dashboard",
+  journals: "reports",
+  assets: "finance",
+  projects: "master",
+  categories: "master",
+  "cash-codes": "master",
+  "cash-code": "master",
+  parties: "master",
+  users: "setting",
+};
 
-function setProjectNav(open, persist = true) {
-  const toggle = document.getElementById("nav-project-toggle");
-  const group = document.getElementById("nav-project");
+function navModuleState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(NAV_MODULE_KEY) || "{}");
+    return saved && typeof saved === "object" ? saved : {};
+  } catch {
+    return {};
+  }
+}
+
+function setModuleNav(name, open, persist = true) {
+  const module = document.querySelector(`.nav-module[data-module="${name}"]`);
+  if (!module) return;
+  const toggle = module.querySelector("[data-nav-toggle]");
+  const group = module.querySelector(".nav-group");
   if (!toggle || !group) return;
   toggle.setAttribute("aria-expanded", String(open));
   group.hidden = !open;
   if (persist) {
+    const saved = navModuleState();
+    saved[name] = open;
     try {
-      localStorage.setItem(NAV_PROJECT_KEY, open ? "1" : "0");
+      localStorage.setItem(NAV_MODULE_KEY, JSON.stringify(saved));
     } catch {
       /* localStorage bisa diblokir browser; cukup pakai status sesi ini */
     }
   }
 }
 
-function initProjectNav() {
-  const toggle = document.getElementById("nav-project-toggle");
-  if (!toggle) return;
-  let open = true;
-  try {
-    open = localStorage.getItem(NAV_PROJECT_KEY) !== "0";
-  } catch {
-    /* biarkan terbuka */
-  }
-  setProjectNav(open, false);
-  toggle.addEventListener("click", () => {
-    setProjectNav(toggle.getAttribute("aria-expanded") !== "true");
+function initModuleNav() {
+  const modules = document.querySelectorAll(".nav-module");
+  if (!modules.length) return;
+  const saved = navModuleState();
+  modules.forEach((module) => {
+    const name = module.dataset.module;
+    const open = saved[name] !== false;
+    setModuleNav(name, open, false);
+    const toggle = module.querySelector("[data-nav-toggle]");
+    toggle?.addEventListener("click", () => {
+      setModuleNav(name, toggle.getAttribute("aria-expanded") !== "true");
+    });
   });
 }
 
@@ -4162,9 +4176,9 @@ function routeFromHash(autoOpenGroups = false) {
   if (ui.view === "parties") {
     ui.partySelected = null;
   }
-  /* Saat pindah halaman, jangan biarkan halaman proyek aktif tersembunyi di balik
-     menu tergulung. Pemuatan ulang tetap memakai pilihan pengguna. */
-  if (autoOpenGroups && PROJECT_VIEWS.has(ui.view)) setProjectNav(true);
+  /* Saat pindah halaman, jangan biarkan submodul aktif tersembunyi di balik
+     modul tergulung. Pemuatan ulang tetap memakai pilihan pengguna. */
+  if (autoOpenGroups && VIEW_MODULE[ui.view]) setModuleNav(VIEW_MODULE[ui.view], true);
   if (ui.view === "users" && me?.role === "owner") {
     loadUsers()
       .then(render)
@@ -4195,7 +4209,7 @@ async function boot() {
     </div>`;
     return;
   }
-  initProjectNav();
+  initModuleNav();
   initMobileNav();
   window.addEventListener("hashchange", () => routeFromHash(true));
   if (!location.hash) location.replace(isProjectAdmin() ? "#/ledger" : "#/transactions");
