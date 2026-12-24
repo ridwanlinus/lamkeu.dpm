@@ -1815,7 +1815,7 @@ function journalView() {
 
   return `
   <header class="page-head">
-    <div><h1>Jurnal</h1><p>Jurnal umum perusahaan — setiap entri harus seimbang: total debit sama dengan total kredit. Klik nomor bukti untuk melihat rincian akun.</p></div>
+    <div><h1>Jurnal</h1><p>Jurnal umum perusahaan — setiap entri harus seimbang: total debit sama dengan total kredit. Klik nomor bukti untuk melihat rincian, ubah, atau hapus.</p></div>
     <div class="head-actions">
       <button class="btn primary" data-action="new-journal">+ Jurnal</button>
     </div>
@@ -1824,7 +1824,7 @@ function journalView() {
   <article class="card">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>No. Bukti</th><th>Keterangan</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>No. Bukti</th><th>Keterangan</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
         <tbody>
           ${rows.length
             ? rows
@@ -1836,14 +1836,10 @@ function journalView() {
                     <td>${esc(row.description || "")}</td>
                     <td class="num">${totals.debit ? rp(totals.debit) : "—"}</td>
                     <td class="num">${totals.credit ? rp(totals.credit) : "—"}</td>
-                    <td class="num">
-                      <button type="button" class="btn small" data-action="edit-journal" data-id="${row.id}">Ubah</button>
-                      <button type="button" class="btn small danger" data-action="delete-journal" data-id="${row.id}">Hapus</button>
-                    </td>
                   </tr>`;
                 })
                 .join("")
-            : `<tr><td colspan="6"><p class="empty">Belum ada jurnal. Tambahkan lewat tombol + Jurnal.</p></td></tr>`}
+            : `<tr><td colspan="5"><p class="empty">Belum ada jurnal. Tambahkan lewat tombol + Jurnal.</p></td></tr>`}
         </tbody>
       </table>
     </div>
@@ -1860,6 +1856,10 @@ function openJournalDetail(journalId) {
   const body = `
     <div class="form-grid">
       <p class="modal-text"><strong>${esc(fmtDate(row.date))}</strong> · ${esc(row.ref || "—")} · ${esc(row.description || "")}</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn small" id="journal-detail-edit">Ubah</button>
+        <button type="button" class="btn small danger" id="journal-detail-delete">Hapus</button>
+      </div>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Kode Akun</th><th>Nama Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
@@ -1885,12 +1885,31 @@ function openJournalDetail(journalId) {
       </div>
     </div>`;
 
-  showModal({
+  const form = showModal({
     title: `Rincian jurnal ${row.ref || ""}`.trim(),
     subtitle: "Baris akun COA yang membentuk jurnal ini.",
     body,
     submit: "Tutup",
     onSubmit: async () => {},
+  });
+  form.querySelector("#journal-detail-edit").addEventListener("click", () => {
+    modal.close();
+    openJournalModal(row.id);
+  });
+  form.querySelector("#journal-detail-delete").addEventListener("click", async () => {
+    modal.close();
+    const yes = await askConfirm({
+      title: "Hapus jurnal",
+      message: `Hapus jurnal "${row.ref || ""} ${row.description || ""}"?`,
+    });
+    if (!yes) return;
+    try {
+      await api(`/journals/${row.id}`, { method: "DELETE" });
+      await reload();
+      toast("Jurnal dihapus.");
+    } catch (err) {
+      toast(err.message, "error");
+    }
   });
 }
 
