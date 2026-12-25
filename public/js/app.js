@@ -517,7 +517,7 @@ function cashflowRowsHtml() {
         <td><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
         <td class="num amount ${row.kind === "masuk" ? "pos" : "neg"}">${rp(row.kind === "masuk" ? row.amount : -row.amount)}</td>
         <td>${esc(row.ref || "—")}</td>
-        <td class="num"><button type="button" class="btn small" data-action="cashflow-edit" data-id="${row.id}" title="Ubah transaksi cashflow">Ubah</button></td>
+        <td class="num">${row.journal_id !== undefined ? `<button type="button" class="btn small" data-action="view-journal" data-id="${row.journal_id}" title="Transaksi dari jurnal — ubah lewat menu Jurnal">Jurnal</button>` : `<button type="button" class="btn small" data-action="cashflow-edit" data-id="${row.id}" title="Ubah transaksi cashflow">Ubah</button>`}</td>
       </tr>`,
     )
     .join("");
@@ -1556,6 +1556,7 @@ function cashCodeSourceRows(code) {
       party_role: row.party_role || "",
       ref: row.ref || "",
       amount: Number(row.amount) || 0,
+      journal_id: row.journal_id,
       sort: Number(row.order ?? row.id),
     });
   }
@@ -1630,7 +1631,7 @@ function cashCodeRowsHtml(rows) {
         <td class="nowrap"${partyById(row.party_id) ? ` title="${esc(partyRoleLabel(row.party_role))}"` : ""}>${esc(partyName(row.party_id))}</td>
         <td class="nowrap"><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
         <td class="num amount ${row.kind === "masuk" ? "pos" : "neg"}">${rp(row.kind === "masuk" ? row.amount : -row.amount)}</td>
-        <td class="num"><button type="button" class="btn small" data-action="${row.source === "project" ? "edit-transaction" : "cashflow-edit"}" data-id="${row.id}" title="Ubah transaksi">Ubah</button></td>
+        <td class="num">${row.source === "cashflow" && row.journal_id !== undefined ? `<button type="button" class="btn small" data-action="view-journal" data-id="${row.journal_id}" title="Transaksi dari jurnal — ubah lewat menu Jurnal">Jurnal</button>` : `<button type="button" class="btn small" data-action="${row.source === "project" ? "edit-transaction" : "cashflow-edit"}" data-id="${row.id}" title="Ubah transaksi">Ubah</button>`}</td>
       </tr>`,
     )
     .join("");
@@ -2439,7 +2440,8 @@ function openJournalModal(journalId = null) {
 
   const form = showModal({
     title: row ? "Ubah jurnal" : "Jurnal baru",
-    subtitle: "Pilih akun COA, lalu isi debit atau kredit tiap baris. Total debit harus sama dengan total kredit.",
+    subtitle:
+      "Pilih akun COA, lalu isi debit atau kredit tiap baris. Total debit harus sama dengan total kredit. Baris yang memakai akun kas (1101, 1104–1107) otomatis tercatat di Buku Kas: debit = uang masuk, kredit = uang keluar.",
     body,
     onSubmit: async (element) => {
       const payload = {
@@ -4089,13 +4091,18 @@ async function handleAction(action, element) {
       setSelectionActions(["cashflow-edit-selected", "cashflow-delete-selected"], Boolean(id));
       return undefined;
 
-    case "cashflow-edit":
+    case "cashflow-edit": {
       if (!id) return undefined;
+      const row = (db.cashflow || []).find((item) => item.id === id);
+      if (row?.journal_id !== undefined) return openJournalDetail(row.journal_id);
       return openCashflowModal(id);
+    }
 
     case "cashflow-edit-selected": {
       const cashflowId = ui.cashflow.selected;
       if (!cashflowId) return toast("Pilih satu transaksi cashflow terlebih dahulu.", "error");
+      const row = (db.cashflow || []).find((item) => item.id === cashflowId);
+      if (row?.journal_id !== undefined) return openJournalDetail(row.journal_id);
       return openCashflowModal(cashflowId);
     }
 
