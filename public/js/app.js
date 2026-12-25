@@ -104,7 +104,7 @@ const ui = {
   ledger: { projectId: null, categoryId: "", kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null },
   projectSelected: null,
   categorySelected: null,
-  cashflow: { kinds: ["masuk", "keluar"], projectCode: "", cashCodes: null, partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, chart: 0 },
+  cashflow: { kinds: ["masuk", "keluar"], projectCode: "", cashCodes: null, partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, chart: 0, filterOpen: false },
   partySelected: null,
   assets: { category: "", status: "", search: "", selected: null },
   cashCodeSelected: null,
@@ -2382,6 +2382,9 @@ function cashflowView() {
   const outflow = cashflowCategoryBreakdown("keluar", rows);
   const inflow = cashflowCategoryBreakdown("masuk", rows);
   const outflowShare = totals.masuk ? pct(totals.keluar, totals.masuk) : "—";
+  const cashCodesAll = cashflowCashCodes();
+  const activeCashCodes = Array.isArray(ui.cashflow.cashCodes) ? ui.cashflow.cashCodes.length : cashCodesAll.length;
+  const filterActive = ui.cashflow.kinds.length !== 2 || activeCashCodes !== cashCodesAll.length;
 
   return `
   <header class="page-head">
@@ -2414,20 +2417,31 @@ function cashflowView() {
 
   <article class="card">
     <div class="filters">
-      <div class="filter-checks" role="group" aria-label="Filter jenis transaksi">
-        <label class="filter-check"><input type="checkbox" data-action="cashflow-kind-check" value="masuk"${ui.cashflow.kinds.includes("masuk") ? " checked" : ""}><span>Cash In</span></label>
-        <label class="filter-check"><input type="checkbox" data-action="cashflow-kind-check" value="keluar"${ui.cashflow.kinds.includes("keluar") ? " checked" : ""}><span>Cash Out</span></label>
+      <div class="filter-pop">
+        <button class="btn${filterActive ? " primary" : ""}" data-action="cashflow-filter-toggle" aria-expanded="${ui.cashflow.filterOpen ? "true" : "false"}">Filter jenis & kode kas${filterActive ? ` (${ui.cashflow.kinds.length}/2 jenis, ${activeCashCodes}/${cashCodesAll.length} kode kas)` : ""}</button>
+        <div class="filter-panel"${ui.cashflow.filterOpen ? "" : " hidden"} role="group" aria-label="Filter jenis dan kode kas">
+          <div class="filter-group">
+            <span class="filter-group-title">Jenis</span>
+            <div class="filter-checks" role="group" aria-label="Filter jenis transaksi">
+              <label class="filter-check"><input type="checkbox" data-action="cashflow-kind-check" value="masuk"${ui.cashflow.kinds.includes("masuk") ? " checked" : ""}><span>Cash In</span></label>
+              <label class="filter-check"><input type="checkbox" data-action="cashflow-kind-check" value="keluar"${ui.cashflow.kinds.includes("keluar") ? " checked" : ""}><span>Cash Out</span></label>
+            </div>
+          </div>
+          <div class="filter-group">
+            <span class="filter-group-title">Kode kas</span>
+            <div class="filter-checks filter-checks-col" role="group" aria-label="Filter kode kas">
+              ${cashCodesAll.map((code) => {
+                const checked = !Array.isArray(ui.cashflow.cashCodes) || ui.cashflow.cashCodes.includes(code);
+                return `<label class="filter-check" title="${esc(kasCodeTitle(code) || code)}"><input type="checkbox" data-action="cashflow-cash-code-check" value="${esc(code)}"${checked ? " checked" : ""}><span>${esc(code)}${kasCodeTitle(code) ? ` — ${esc(kasCodeTitle(code))}` : ""}</span></label>`;
+              }).join("")}
+            </div>
+          </div>
+        </div>
       </div>
       <select data-action="cashflow-project" aria-label="Filter kode proyek cashflow">
         <option value="">Semua kode proyek</option>
         ${cashflowProjectCodes().map((code) => `<option value="${esc(code)}"${ui.cashflow.projectCode === code ? " selected" : ""}>${esc(code)}</option>`).join("")}
       </select>
-      <div class="filter-checks" role="group" aria-label="Filter kode kas">
-        ${cashflowCashCodes().map((code) => {
-          const checked = !Array.isArray(ui.cashflow.cashCodes) || ui.cashflow.cashCodes.includes(code);
-          return `<label class="filter-check" title="${esc(kasCodeTitle(code) || code)}"><input type="checkbox" data-action="cashflow-cash-code-check" value="${esc(code)}"${checked ? " checked" : ""}><span>${esc(code)}</span></label>`;
-        }).join("")}
-      </div>
       <select data-action="cashflow-party" aria-label="Filter pihak cashflow">
         <option value="">Semua pihak</option>
         ${(db.parties || []).map((party) => `<option value="${party.id}"${Number(ui.cashflow.partyId) === party.id ? " selected" : ""}>${esc(party.name)}</option>`).join("")}
@@ -3756,7 +3770,11 @@ async function handleAction(action, element) {
     }
 
     case "cashflow-reset":
-      Object.assign(ui.cashflow, { kinds: ["masuk", "keluar"], projectCode: "", cashCodes: null, partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
+      Object.assign(ui.cashflow, { kinds: ["masuk", "keluar"], projectCode: "", cashCodes: null, partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, filterOpen: false });
+      return render();
+
+    case "cashflow-filter-toggle":
+      ui.cashflow.filterOpen = !ui.cashflow.filterOpen;
       return render();
 
     case "cashflow-chart":
@@ -3878,6 +3896,13 @@ async function handleAction(action, element) {
       return undefined;
   }
 }
+
+document.addEventListener("click", (event) => {
+  if (!ui.cashflow.filterOpen) return;
+  if (event.target.closest(".filter-pop")) return;
+  ui.cashflow.filterOpen = false;
+  render();
+});
 
 document.addEventListener("click", (event) => {
   const element = event.target.closest("[data-action]");

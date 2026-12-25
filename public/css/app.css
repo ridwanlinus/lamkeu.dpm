@@ -499,6 +499,12 @@ tr.selected:hover td { background: #dcebff; }
 .filter-checks { display: inline-flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .filter-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; user-select: none; }
 .filter-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: #2a3565; cursor: pointer; }
+.filter-pop { position: relative; }
+.filter-panel { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; display: flex; flex-direction: column; gap: 14px; min-width: 260px; max-width: min(360px, 90vw); padding: 16px; background: var(--canvas); border: 1px solid var(--hairline); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.12); }
+.filter-panel[hidden] { display: none; }
+.filter-group { display: flex; flex-direction: column; gap: 8px; }
+.filter-group-title { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+.filter-checks-col { flex-direction: column; align-items: flex-start; gap: 8px; max-height: 240px; overflow-y: auto; }
 .ledger-foot {
   display: flex;
   align-items: center;
