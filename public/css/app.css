@@ -188,8 +188,8 @@ h1, h2, h3, p { margin: 0; }
   transition: background 0.15s, color 0.15s;
 }
 .nav-toggle:hover { color: var(--ink); background: var(--pearl); }
-.nav-toggle .chev { transition: transform 0.15s; }
-.nav-toggle[aria-expanded="false"] .chev { transform: rotate(-180deg); }
+.nav-toggle .chev { transition: transform 0.15s; transform: rotate(-180deg); }
+.nav-toggle[aria-expanded="false"] .chev { transform: none; }
 .nav-group { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px; }
 .nav-group[hidden] { display: none; }
 .nav a {

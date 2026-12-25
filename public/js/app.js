@@ -5275,11 +5275,11 @@ function setModuleNav(name, open, persist = true) {
 function initModuleNav() {
   const modules = document.querySelectorAll(".nav-module");
   if (!modules.length) return;
-  /* Semua modul terbuka saat halaman dibuka. Status tergulung tidak disimpan,
-     jadi pemuatan berikutnya kembali menampilkan semua menu. */
+  /* Saat halaman dibuka, semua modul dalam kondisi menutup. Modul terbuka
+     saat diklik, atau saat berpindah ke halaman di dalam modul itu. */
   modules.forEach((module) => {
     const name = module.dataset.module;
-    const open = true;
+    const open = false;
     setModuleNav(name, open, false);
     const toggle = module.querySelector("[data-nav-toggle]");
     toggle?.addEventListener("click", () => {
