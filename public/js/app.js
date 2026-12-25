@@ -104,7 +104,7 @@ const ui = {
   ledger: { projectId: null, categoryId: "", kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null },
   projectSelected: null,
   categorySelected: null,
-  cashflow: { kind: "", projectCode: "", cashCode: "", partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, chart: 0 },
+  cashflow: { kinds: ["masuk", "keluar"], projectCode: "", cashCode: "", partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null, chart: 0 },
   partySelected: null,
   assets: { category: "", status: "", search: "", selected: null },
   cashCodeSelected: null,
@@ -428,7 +428,7 @@ function cashflowRows() {
   const needle = String(ui.cashflow.search || "").trim().toLowerCase();
   return [...(db.cashflow || [])]
     .filter((row) => {
-      if (ui.cashflow.kind && row.kind !== ui.cashflow.kind) return false;
+      if (!ui.cashflow.kinds.includes(row.kind)) return false;
       if (ui.cashflow.projectCode && cashflowProjectCode(row) !== ui.cashflow.projectCode) return false;
       if (ui.cashflow.cashCode && String(row.cash_code || "").toUpperCase() !== ui.cashflow.cashCode) return false;
       if (ui.cashflow.partyId && Number(row.party_id) !== Number(ui.cashflow.partyId)) return false;
@@ -2414,11 +2414,10 @@ function cashflowView() {
 
   <article class="card">
     <div class="filters">
-      <select data-action="cashflow-kind" aria-label="Filter jenis cashflow">
-        <option value="">Semua jenis</option>
-        <option value="masuk"${ui.cashflow.kind === "masuk" ? " selected" : ""}>Cash In</option>
-        <option value="keluar"${ui.cashflow.kind === "keluar" ? " selected" : ""}>Cash Out</option>
-      </select>
+      <div class="filter-checks" role="group" aria-label="Filter jenis transaksi">
+        <label class="filter-check"><input type="checkbox" data-action="cashflow-kind-check" value="masuk"${ui.cashflow.kinds.includes("masuk") ? " checked" : ""}><span>Cash In</span></label>
+        <label class="filter-check"><input type="checkbox" data-action="cashflow-kind-check" value="keluar"${ui.cashflow.kinds.includes("keluar") ? " checked" : ""}><span>Cash Out</span></label>
+      </div>
       <select data-action="cashflow-project" aria-label="Filter kode proyek cashflow">
         <option value="">Semua kode proyek</option>
         ${cashflowProjectCodes().map((code) => `<option value="${esc(code)}"${ui.cashflow.projectCode === code ? " selected" : ""}>${esc(code)}</option>`).join("")}
@@ -3755,7 +3754,7 @@ async function handleAction(action, element) {
     }
 
     case "cashflow-reset":
-      Object.assign(ui.cashflow, { kind: "", projectCode: "", cashCode: "", partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
+      Object.assign(ui.cashflow, { kinds: ["masuk", "keluar"], projectCode: "", cashCode: "", partyId: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
       return render();
 
     case "cashflow-chart":
@@ -3794,7 +3793,7 @@ async function handleAction(action, element) {
     case "party-open": {
       const party = partyById(id);
       if (!party) return undefined;
-      Object.assign(ui.cashflow, { kind: "", projectCode: "", cashCode: "", partyId: party.id, period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
+      Object.assign(ui.cashflow, { kinds: ["masuk", "keluar"], projectCode: "", cashCode: "", partyId: party.id, period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
       if (location.hash === "#/cashflow") return render();
       location.hash = "#/cashflow";
       return undefined;
@@ -3882,7 +3881,7 @@ document.addEventListener("click", (event) => {
   const element = event.target.closest("[data-action]");
   if (!element) return;
   const action = element.dataset.action;
-  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind", "cashflow-project", "cashflow-cash-code", "cashflow-party", "cashflow-period", "cashflow-date-from", "cashflow-date-to"].includes(action)) {
+  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind-check", "cashflow-project", "cashflow-cash-code", "cashflow-party", "cashflow-period", "cashflow-date-from", "cashflow-date-to"].includes(action)) {
     return; // ditangani pada event change
   }
   event.preventDefault();
@@ -3973,8 +3972,12 @@ document.addEventListener("change", (event) => {
     if (periodSelect) periodSelect.value = "all";
     return render();
   }
-  if (action === "cashflow-kind") {
-    ui.cashflow.kind = element.value;
+  if (action === "cashflow-kind-check") {
+    const value = element.value;
+    const kinds = new Set(ui.cashflow.kinds);
+    if (element.checked) kinds.add(value);
+    else kinds.delete(value);
+    ui.cashflow.kinds = ["masuk", "keluar"].filter((kind) => kinds.has(kind));
     ui.cashflow.selected = null;
     return render();
   }

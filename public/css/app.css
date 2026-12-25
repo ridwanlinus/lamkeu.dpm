@@ -496,6 +496,9 @@ tr.selected:hover td { background: #dcebff; }
 .filters .search { flex: 1; min-width: 240px; }
 .filters .date-field { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
 .filters .date-field input[type="date"] { width: 150px; }
+.filter-checks { display: inline-flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.filter-check { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; user-select: none; }
+.filter-check input[type="checkbox"] { width: 16px; height: 16px; accent-color: #2a3565; cursor: pointer; }
 .ledger-foot {
   display: flex;
   align-items: center;
