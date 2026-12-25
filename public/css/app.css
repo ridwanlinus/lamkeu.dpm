@@ -558,6 +558,37 @@ tr.selected:hover td { background: #dcebff; }
   .filters.compact .date-field input[type="date"] { width: 128px; }
 }
 
+/* ------------------------------------------------------------- laporan kas */
+
+.report-card { display: flex; flex-direction: column; gap: 18px; }
+.report-card .card-head { margin-bottom: 0; }
+.report-head { align-items: flex-start; flex-wrap: wrap; }
+.report-sub { color: var(--muted); font-size: 14px; letter-spacing: -0.224px; margin-top: 4px; max-width: 720px; }
+.report-h3 { font-family: var(--font-display); font-size: 17px; font-weight: 600; margin-bottom: 4px; }
+.report-accounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.report-account {
+  background: var(--pearl);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.report-account-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.report-account-head h3 { font-family: var(--font-display); font-size: 17px; font-weight: 600; margin-top: 2px; }
+.report-account-value { font-family: var(--font-display); font-size: 28px; font-weight: 600; letter-spacing: -0.28px; line-height: 1.14; }
+.report-account-value.neg { color: var(--red); }
+.report-account-lines { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--muted); font-size: 14px; }
+.report-account-lines strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.report-details { border-top: 1px solid var(--divider); padding-top: 12px; }
+.report-details summary { cursor: pointer; color: var(--blue); font-size: 15px; font-weight: 500; }
+.report-details .table-wrap { margin-top: 10px; }
+@media (max-width: 860px) {
+  .report-accounts { grid-template-columns: 1fr; }
+}
+
 /* ------------------------------------------------------------------ modal */
 
 .modal { border: none; padding: 0; background: transparent; max-width: none; max-height: none; }

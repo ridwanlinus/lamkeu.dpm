@@ -1780,6 +1780,273 @@ function openPartyModal(partyId = null) {
   });
 }
 
+/* ------------------------------------------------------------ laporan kas */
+
+/*
+ * Saldo aktual satu kode kas: saldo awal + uang masuk − uang keluar.
+ * Sumber: cashflow + transaksi proyek yang belum tertaut cashflow, supaya
+ * transaksi hasil sinkron tidak dihitung dua kali.
+ */
+function cashAccountFlow(code) {
+  const key = String(code || "").trim().toLowerCase();
+  const master = cashCodeByName(code);
+  const flow = { opening: Number(master?.opening_balance) || 0, masuk: 0, keluar: 0, count: 0 };
+  for (const row of db.cashflow || []) {
+    if (String(row.cash_code || "").trim().toLowerCase() !== key) continue;
+    flow.count += 1;
+    if (row.kind === "masuk") flow.masuk += Number(row.amount) || 0;
+    else flow.keluar += Number(row.amount) || 0;
+  }
+  for (const trx of db.transactions || []) {
+    if (trx.cashflow_id) continue;
+    if (String(trx.cash_code || "").trim().toLowerCase() !== key) continue;
+    flow.count += 1;
+    if (trx.kind === "pemasukan") flow.masuk += Number(trx.amount) || 0;
+    else flow.keluar += Number(trx.amount) || 0;
+  }
+  return { ...flow, saldo: flow.opening + flow.masuk - flow.keluar, name: master?.name || kasCodeTitle(code) };
+}
+
+function reportCashTotals(rows) {
+  let masuk = 0;
+  let keluar = 0;
+  for (const row of rows) {
+    if (row.kind === "masuk") masuk += Number(row.amount) || 0;
+    else keluar += Number(row.amount) || 0;
+  }
+  return { masuk, keluar, saldo: masuk - keluar, count: rows.length };
+}
+
+function bpkProject() {
+  const projects = db.projects || [];
+  return (
+    projects.find((p) => shortProjectCode(p) === "BPK") ||
+    projects.find((p) => /BPK/i.test(`${p.code || ""} ${p.name || ""} ${p.ref_code || ""}`)) ||
+    null
+  );
+}
+
+/* Ringkasan satu kelompok transaksi per kode kas: masuk, keluar, saldo. */
+function reportKodeKasBreakdown(rows) {
+  const map = new Map();
+  for (const row of rows) {
+    const code = String(row.cash_code || "").trim().toUpperCase() || "—";
+    const entry = map.get(code) || { code, name: kasCodeTitle(code), count: 0, masuk: 0, keluar: 0 };
+    entry.count += 1;
+    if (row.kind === "masuk") entry.masuk += Number(row.amount) || 0;
+    else entry.keluar += Number(row.amount) || 0;
+    map.set(code, entry);
+  }
+  return [...map.values()]
+    .map((entry) => ({ ...entry, saldo: entry.masuk - entry.keluar }))
+    .sort((a, b) => b.masuk + b.keluar - (a.masuk + a.keluar));
+}
+
+/* Nilai aktual kas per pihak: uang masuk − uang keluar yang tercatat atas namanya. */
+function reportPartyRows() {
+  const map = new Map();
+  for (const row of db.cashflow || []) {
+    const partyId = Number(row.party_id) || 0;
+    const entry = map.get(partyId) || {
+      id: partyId,
+      name: partyId ? partyName(partyId) : "Tanpa pihak",
+      count: 0,
+      masuk: 0,
+      keluar: 0,
+    };
+    entry.count += 1;
+    if (row.kind === "masuk") entry.masuk += Number(row.amount) || 0;
+    else entry.keluar += Number(row.amount) || 0;
+    map.set(partyId, entry);
+  }
+  return [...map.values()]
+    .map((entry) => ({ ...entry, net: entry.masuk - entry.keluar }))
+    .sort((a, b) => b.net - a.net || a.name.localeCompare(b.name, "id"));
+}
+
+function reportAccountCard(code, label) {
+  const flow = cashAccountFlow(code);
+  const master = cashCodeByName(code);
+  return `<article class="report-account">
+    <div class="report-account-head">
+      <div>
+        <span class="kpi-label">${esc(label)}</span>
+        <h3>${esc(code)}${flow.name ? ` — ${esc(flow.name)}` : ""}</h3>
+      </div>
+      ${master ? `<a class="btn small" href="#/cash-code/${master.id}">Lihat transaksi</a>` : ""}
+    </div>
+    <strong class="report-account-value${flow.saldo < 0 ? " neg" : ""}">${rp(flow.saldo)}</strong>
+    <div class="report-account-lines">
+      <span>Saldo awal <strong>${rp(flow.opening)}</strong></span>
+      <span>Uang masuk <strong>${rp(flow.masuk)}</strong></span>
+      <span>Uang keluar <strong>${rp(flow.keluar)}</strong></span>
+      <span>Transaksi <strong>${flow.count}</strong></span>
+    </div>
+  </article>`;
+}
+
+function reportsView() {
+  const bpk = bpkProject();
+  const bpkCode = bpk ? shortProjectCode(bpk) || "BPK" : "BPK";
+  const bpkRows = (db.cashflow || [])
+    .filter((row) => cashflowProjectCode(row) === bpkCode)
+    .sort((a, b) =>
+      a.date === b.date
+        ? Number(b.order ?? b.id) - Number(a.order ?? a.id)
+        : a.date < b.date
+          ? 1
+          : -1,
+    );
+  const bpkTotals = reportCashTotals(bpkRows);
+  const bpkBreakdown = reportKodeKasBreakdown(bpkRows);
+  const allCodes = cashflowCashCodes();
+  const partyRows = reportPartyRows();
+
+  return `
+  <header class="page-head">
+    <div>
+      <h1>Laporan Kas</h1>
+      <p>Ringkasan kas dalam tiga bagian: proyek BPK Penabur, kas perusahaan DPM dan kantor, serta nilai aktual kas para pihak.</p>
+    </div>
+  </header>
+
+  <article class="card report-card">
+    <div class="card-head report-head">
+      <div>
+        <h2>1. Kas Proyek BPK Penabur</h2>
+        <p class="report-sub">${bpk ? `${esc(bpk.code)} · ${esc(bpk.name)}${bpk.client ? ` · Klien: ${esc(bpk.client)}` : ""}` : "Proyek BPK Penabur belum ada di Master Proyek."}</p>
+      </div>
+      ${bpk ? `<a class="btn" href="#/ledger/${bpk.id}">Buku kas proyek</a>` : ""}
+    </div>
+    ${bpk
+      ? `<section class="kpis compact">
+          ${kpi("Uang masuk", rp(bpkTotals.masuk), "Total dana masuk proyek", bpkTotals.masuk ? "pos" : "muted")}
+          ${kpi("Uang keluar", rp(bpkTotals.keluar), "Total dana keluar proyek", bpkTotals.keluar ? "" : "muted")}
+          ${kpi("Saldo kas proyek", rp(bpkTotals.saldo), "Uang masuk − uang keluar", bpkTotals.saldo < 0 ? "neg" : bpkTotals.saldo ? "pos" : "muted")}
+          ${kpi("Transaksi", bpkTotals.count, esc(bpkCode))}
+        </section>
+        <div>
+          <h3 class="report-h3">Sumber dana per kode kas</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Transaksi</th><th class="num">Uang masuk</th><th class="num">Uang keluar</th><th class="num">Saldo</th></tr></thead>
+              <tbody>
+                ${bpkBreakdown.length
+                  ? bpkBreakdown
+                      .map(
+                        (row) => `<tr>
+                          <td class="strong">${esc(row.code)}</td>
+                          <td>${esc(row.name || "—")}</td>
+                          <td class="num">${row.count}</td>
+                          <td class="num amount pos">${rp(row.masuk)}</td>
+                          <td class="num">${rp(row.keluar)}</td>
+                          <td class="num ${row.saldo < 0 ? "amount neg" : "strong"}">${rp(row.saldo)}</td>
+                        </tr>`,
+                      )
+                      .join("")
+                  : `<tr><td colspan="6"><p class="empty">Belum ada transaksi untuk proyek BPK.</p></td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <details class="report-details">
+          <summary>Daftar transaksi proyek BPK (${bpkRows.length})</summary>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Tanggal</th><th>Kode Kas</th><th>Kategori</th><th>Keterangan</th><th>Pihak</th><th>Jenis</th><th class="num">Nominal</th></tr></thead>
+              <tbody>
+                ${bpkRows.length
+                  ? bpkRows
+                      .map(
+                        (row) => `<tr>
+                          <td class="nowrap">${fmtDate(row.date)}</td>
+                          <td>${esc(row.cash_code || "—")}</td>
+                          <td>${esc(row.category || "Lainnya")}</td>
+                          <td>${esc(row.description || "—")}</td>
+                          <td>${esc(partyName(row.party_id))}</td>
+                          <td><span class="chip ${row.kind === "masuk" ? "green" : "red"}">${cashflowKindLabel(row.kind)}</span></td>
+                          <td class="num amount ${row.kind === "masuk" ? "pos" : "neg"}">${rp(row.kind === "masuk" ? row.amount : -row.amount)}</td>
+                        </tr>`,
+                      )
+                      .join("")
+                  : `<tr><td colspan="7"><p class="empty">Belum ada transaksi untuk proyek BPK.</p></td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </details>`
+      : `<p class="empty">Belum ada proyek BPK Penabur. Tambahkan proyek dengan kode BPK di Master Proyek.</p>`}
+  </article>
+
+  <article class="card report-card">
+    <div class="card-head report-head">
+      <div>
+        <h2>2. Kas Perusahaan DPM dan Kas Kantor DPM</h2>
+        <p class="report-sub">Saldo aktual = saldo awal + uang masuk − uang keluar.</p>
+      </div>
+    </div>
+    <div class="report-accounts">
+      ${reportAccountCard("DPM", "Kas Perusahaan DPM")}
+      ${reportAccountCard("KTR", "Kas Kantor DPM")}
+    </div>
+    <div>
+      <h3 class="report-h3">Saldo aktual semua kode kas</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Kode Kas</th><th>Keterangan</th><th class="num">Uang masuk</th><th class="num">Uang keluar</th><th class="num">Saldo aktual</th><th class="num">Aksi</th></tr></thead>
+          <tbody>
+            ${allCodes.length
+              ? allCodes
+                  .map((code) => {
+                    const flow = cashAccountFlow(code);
+                    const master = cashCodeByName(code);
+                    return `<tr>
+                      <td class="strong">${esc(code)}</td>
+                      <td>${esc(flow.name || "—")}</td>
+                      <td class="num">${rp(flow.masuk)}</td>
+                      <td class="num">${rp(flow.keluar)}</td>
+                      <td class="num ${flow.saldo < 0 ? "amount neg" : "strong"}">${rp(flow.saldo)}</td>
+                      <td class="num">${master ? `<a class="btn small" href="#/cash-code/${master.id}">Lihat transaksi</a>` : "—"}</td>
+                    </tr>`;
+                  })
+                  .join("")
+              : `<tr><td colspan="6"><p class="empty">Belum ada kode kas.</p></td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </article>
+
+  <article class="card report-card">
+    <div class="card-head report-head">
+      <div>
+        <h2>3. Nilai Aktual Kas Para Pihak</h2>
+        <p class="report-sub">Nilai aktual = uang masuk − uang keluar yang tercatat atas nama pihak. Pada uang keluar pihak adalah penerima; pada uang masuk pihak adalah PIC.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Pihak</th><th class="num">Transaksi</th><th class="num">Uang masuk</th><th class="num">Uang keluar</th><th class="num">Nilai aktual</th><th class="num">Aksi</th></tr></thead>
+        <tbody>
+          ${partyRows.length
+            ? partyRows
+                .map(
+                  (row) => `<tr>
+                    <td class="strong">${esc(row.name)}</td>
+                    <td class="num">${row.count}</td>
+                    <td class="num amount pos">${rp(row.masuk)}</td>
+                    <td class="num">${rp(row.keluar)}</td>
+                    <td class="num ${row.net < 0 ? "amount neg" : row.net > 0 ? "amount pos" : ""}">${rp(row.net)}</td>
+                    <td class="num">${row.id ? `<button type="button" class="btn small" data-action="party-open" data-id="${row.id}" title="Lihat transaksi pihak ini">Lihat transaksi</button>` : "—"}</td>
+                  </tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="6"><p class="empty">Belum ada transaksi dengan pihak.</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
 /* ---------------------------------------------------------------- jurnal */
 
 function journalAccountName(code) {
@@ -2575,6 +2842,7 @@ const VIEWS = {
   overview: overviewView,
   project: projectView,
   ledger: ledgerView,
+  reports: reportsView,
   projects: projectsView,
   categories: categoriesView,
   "cash-codes": cashCodesView,
@@ -4099,6 +4367,7 @@ const VIEW_MODULE = {
   ledger: "transaction",
   overview: "dashboard",
   project: "dashboard",
+  reports: "reports",
   journals: "reports",
   assets: "finance",
   projects: "master",
