@@ -3311,7 +3311,7 @@ function openCashflowModal(cashflowId = null, preset = {}) {
       </div>
     </div>
     <div class="field">
-      <label>Rincian transaksi (satu baris = satu item; digabung otomatis di Jurnal bila tanggal, akun COA, kode kas, dan arahnya sama)</label>
+      <label>Rincian transaksi (satu baris = satu item; di Jurnal digabung per tanggal, akun COA, kode kas, dan arah yang sama, serta satu baris untuk keterangan proyek yang sama)</label>
       <div id="tx-lines">
         ${rows.length
           ? rows
