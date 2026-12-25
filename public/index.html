@@ -121,10 +121,20 @@
         </div>
       </nav>
 
+      <div class="side-foot">
+        <span id="foot-company">LamanKeuangan</span>
+        <span>Data tersimpan di server</span>
+      </div>
+    </aside>
+
+    <button type="button" class="corner-rail" id="corner-rail" aria-label="Tampilkan info transaksi dan akun" aria-expanded="false" aria-controls="corner-panel"></button>
+    <div class="corner-panel" id="corner-panel">
       <div class="side-stats">
-        <span class="nav-section">TRANSAKSI PROYEK</span>
-        <strong id="stat-count">0</strong>
-        <small id="stat-projects">0 proyek</small>
+        <span class="corner-label">TRANSAKSI PROYEK</span>
+        <div class="corner-stats-line">
+          <strong id="stat-count">0</strong>
+          <small id="stat-projects">0 proyek</small>
+        </div>
       </div>
 
       <div class="side-user" id="side-user" hidden>
@@ -138,12 +148,7 @@
         </div>
         <button type="button" class="btn small side-logout" data-action="logout">Keluar</button>
       </div>
-
-      <div class="side-foot">
-        <span id="foot-company">LamanKeuangan</span>
-        <span>Data tersimpan di server</span>
-      </div>
-    </aside>
+    </div>
 
     <main class="main">
       <div id="view" class="view" aria-live="polite"></div>

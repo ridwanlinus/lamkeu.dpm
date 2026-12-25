@@ -5329,6 +5329,25 @@ function initMobileNav() {
       if (event.target.closest(".sidebar") || event.target.closest("#sidebar-rail")) return;
       setPinned(false);
     });
+
+    /* Panel pojok kanan atas (info transaksi proyek + akun): auto-hide dengan
+       cara yang sama, muncul saat tab kanan disorot atau diklik. */
+    const cornerRail = document.getElementById("corner-rail");
+    if (cornerRail) {
+      const setCorner = (open) => {
+        shell.classList.toggle("corner-open", open);
+        cornerRail.setAttribute("aria-expanded", String(open));
+      };
+      cornerRail.addEventListener("click", () => setCorner(!shell.classList.contains("corner-open")));
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") setCorner(false);
+      });
+      document.addEventListener("click", (event) => {
+        if (!shell.classList.contains("corner-open")) return;
+        if (event.target.closest("#corner-panel") || event.target.closest("#corner-rail")) return;
+        setCorner(false);
+      });
+    }
   }
 }
 

@@ -942,6 +942,86 @@ tr.selected:hover td { background: #dcebff; }
 }
 .side-user .btn.small:hover { background: var(--divider); }
 
+/* Panel pojok kanan atas: info transaksi proyek + akun, kecil dan auto-hide. */
+.corner-rail {
+  position: fixed;
+  right: 0;
+  top: 24px;
+  width: 10px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  background: var(--black);
+  opacity: 0.55;
+  cursor: pointer;
+  z-index: 125;
+  transition: opacity 0.2s ease, background 0.2s ease, width 0.2s ease;
+}
+.corner-rail:hover, .corner-rail:focus-visible, .shell.corner-open .corner-rail {
+  width: 14px;
+  background: var(--blue);
+  opacity: 1;
+}
+.corner-panel {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 124;
+  width: 196px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transform: translateX(calc(100% + 32px));
+  opacity: 0.75;
+  transition: transform 0.25s ease, opacity 0.2s ease;
+}
+.corner-panel:hover, .corner-panel:focus-within, .shell.corner-open .corner-panel {
+  transform: translateX(0);
+  opacity: 1;
+}
+.corner-panel .side-stats {
+  margin: 0;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--divider);
+  border-radius: 20px;
+  padding: 8px 12px;
+  align-items: flex-start;
+  text-align: left;
+  gap: 1px;
+  box-shadow: 0 8px 24px rgba(38, 38, 34, 0.08);
+}
+.corner-label { color: var(--muted); font-size: 9px; font-weight: 700; letter-spacing: 0.5px; }
+.corner-stats-line { display: flex; align-items: baseline; gap: 6px; }
+.corner-stats-line strong { font-family: var(--font-display); font-size: 16px; font-weight: 700; line-height: 1.1; color: var(--ink); }
+.corner-stats-line small { color: var(--muted); font-size: 11px; }
+.corner-panel .side-user {
+  flex-direction: column;
+  align-items: stretch;
+  flex: none;
+  order: 0;
+  padding: 8px 10px;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--divider);
+  border-radius: 20px;
+  box-shadow: 0 8px 24px rgba(38, 38, 34, 0.08);
+}
+.corner-panel .side-user-top { gap: 8px; }
+.corner-panel .avatar { width: 28px; height: 28px; }
+.corner-panel .side-user-info strong { font-size: 12px; }
+.corner-panel .side-user-info small { font-size: 10px; }
+.corner-panel .side-user .btn.small {
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 11px;
+}
+
 /* Mobile: kartu akun satu baris penuh di bawah menu. Diletakkan setelah aturan dasar
    .side-user agar menang urutan sumber. */
 @media (max-width: 860px) {
