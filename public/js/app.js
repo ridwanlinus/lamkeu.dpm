@@ -1181,8 +1181,12 @@ function ledgerRowsHtml() {
     return `<tr><td colspan="9"><p class="empty">Tidak ada transaksi yang cocok dengan filter.</p></td></tr>`;
   }
   return rows
-    .map(
-      (t) => `<tr class="clickable${ui.ledger.selected === t.id ? " selected" : ""}" data-action="select-transaction" data-id="${t.id}">
+    .map((t) => {
+      const source = t.cashflow_id
+        ? (db.cashflow || []).find((row) => Number(row.id) === Number(t.cashflow_id))
+        : null;
+      const journalId = source ? source.journal_id : undefined;
+      return `<tr class="clickable${ui.ledger.selected === t.id ? " selected" : ""}" data-action="select-transaction" data-id="${t.id}">
         <td>${fmtDate(t.date)}</td>
         <td>${esc(t.cash_code || "—")}</td>
         <td>${esc(t.project_code || "—")}</td>
@@ -1191,9 +1195,9 @@ function ledgerRowsHtml() {
         <td>${t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran"}</td>
         <td class="num amount ${t.kind === "pemasukan" ? "pos" : "neg"}">${rp(t.kind === "pemasukan" ? t.amount : -t.amount)}</td>
         <td>${esc(t.ref || "—")}</td>
-        <td class="num"><button type="button" class="btn small" data-action="edit-transaction" data-id="${t.id}" title="Ubah transaksi">Ubah</button></td>
-      </tr>`,
-    )
+        <td class="num">${journalId !== undefined ? `<button type="button" class="btn small" data-action="view-journal" data-id="${journalId}" title="Transaksi dari jurnal — ubah lewat menu Jurnal">Jurnal</button>` : `<button type="button" class="btn small" data-action="edit-transaction" data-id="${t.id}" title="Ubah transaksi">Ubah</button>`}</td>
+      </tr>`;
+    })
     .join("");
 }
 
