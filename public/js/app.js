@@ -2421,11 +2421,32 @@ function journalLineRowHtml(line = {}) {
 function openJournalModal(journalId = null) {
   const row = journalId ? (db.journals || []).find((item) => item.id === Number(journalId)) : null;
   const lines = row?.lines?.length ? row.lines : [{}, {}];
+  const projectCodes = [
+    ...new Set([
+      ...(db.projects || []).map(shortProjectCode).filter(Boolean),
+      ...(row?.project_code ? [row.project_code] : []),
+    ]),
+  ].sort((a, b) => a.localeCompare(b, "id"));
+  const parties = [...(db.parties || [])].sort((a, b) =>
+    String(a.name || "").localeCompare(String(b.name || ""), "id"),
+  );
+  const selectedProject = String(row?.project_code || "").toUpperCase();
+  const selectedParty = row?.party_id ? Number(row.party_id) : "";
   const body = `
     <div class="form-grid">
       <div class="field-row">
         ${field("Tanggal", `<input type="date" name="date" id="f-date" value="${row?.date ?? todayIso()}">`)}
         ${field("No. bukti", textInput("jref", row?.ref ?? "", "Otomatis — JV-001"))}
+      </div>
+      <div class="field-row">
+        ${field("Proyek (opsional)", `<select name="project_code" id="f-project_code">
+          <option value="">— Tidak terkait proyek —</option>
+          ${projectCodes.map((code) => `<option value="${esc(code)}"${selectedProject === code ? " selected" : ""}>${esc(code)}</option>`).join("")}
+        </select>`)}
+        ${field("Pihak (opsional)", `<select name="party_id" id="f-party_id">
+          <option value="">— Tanpa pihak —</option>
+          ${parties.map((party) => `<option value="${party.id}"${String(selectedParty) === String(party.id) ? " selected" : ""}>${esc(party.name)} (${esc(party.type || "Lainnya")})</option>`).join("")}
+        </select>`)}
       </div>
       ${field("Keterangan", textInput("jdescription", row?.description ?? "", "Contoh: Penyesuaian biaya operasional"))}
     </div>
@@ -2441,13 +2462,15 @@ function openJournalModal(journalId = null) {
   const form = showModal({
     title: row ? "Ubah jurnal" : "Jurnal baru",
     subtitle:
-      "Pilih akun COA, lalu isi debit atau kredit tiap baris. Total debit harus sama dengan total kredit. Baris yang memakai akun kas (1101, 1104–1107) otomatis tercatat di Buku Kas: debit = uang masuk, kredit = uang keluar.",
+      "Pilih akun COA, lalu isi debit atau kredit tiap baris. Total debit harus sama dengan total kredit. Baris yang memakai akun kas (1101, 1104–1107) otomatis tercatat di Buku Kas: debit = uang masuk, kredit = uang keluar. Proyek dan pihak opsional; bila diisi, baris Buku Kas ikut masuk proyek dan pihak itu.",
     body,
     onSubmit: async (element) => {
       const payload = {
         date: element.querySelector("#f-date").value,
         ref: element.querySelector('[name="jref"]').value,
         description: element.querySelector('[name="jdescription"]').value,
+        project_code: element.querySelector("#f-project_code").value,
+        party_id: element.querySelector("#f-party_id").value ? Number(element.querySelector("#f-party_id").value) : null,
         lines: [...element.querySelectorAll("#journal-lines .journal-line")].map((lineEl) => ({
           account: lineEl.querySelector(".journal-account").value,
           debit: money(lineEl.querySelector('[name="debit"]').value),
