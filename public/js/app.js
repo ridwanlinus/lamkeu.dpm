@@ -2286,7 +2286,7 @@ function openGroupJournalEdit(row) {
   if (!sources.length) return toast("Transaksi sumber tidak ditemukan.", "error");
   if (sources.length === 1) return openCashflowModal(sources[0].id);
   /* Semua baris dengan header sama (tanggal, jenis, kode kas, proyek, pihak)
-     disunting sebagai satu form berbaris seperti JU-139. */
+     disunting sebagai satu form berbaris seperti JV-139. */
   const base = sources[0];
   const sameHeader = sources.every(
     (t) =>
@@ -2414,7 +2414,7 @@ function openJournalModal(journalId = null) {
     <div class="form-grid">
       <div class="field-row">
         ${field("Tanggal", `<input type="date" name="date" id="f-date" value="${row?.date ?? todayIso()}">`)}
-        ${field("No. bukti", textInput("jref", row?.ref ?? "", "Otomatis — JU-001"))}
+        ${field("No. bukti", textInput("jref", row?.ref ?? "", "Otomatis — JV-001"))}
       </div>
       ${field("Keterangan", textInput("jdescription", row?.description ?? "", "Contoh: Penyesuaian biaya operasional"))}
     </div>
