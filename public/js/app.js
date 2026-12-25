@@ -888,52 +888,193 @@ function categoryOptions(kind, selected) {
 
 /* -------------------------------------------------------------------- layar */
 
-function overviewView() {
+function dashKpi(label, value, sub, chart, tone = "", accent = "#0490ec") {
+  return `<button type="button" class="kpi kpi-click dash-kpi" data-action="dash-chart" data-chart="${chart}" style="--kpi-accent:${accent}" title="Klik untuk melihat rincian">
+    <span class="kpi-label"><span>${esc(label)}</span><i class="dash-more">Rincian</i></span>
+    <strong class="kpi-value ${tone}">${value}</strong>
+    <span class="kpi-sub">${sub}</span>
+  </button>`;
+}
+
+function dashChartCard(chart, title, body) {
+  return `<article class="card dash-chart" role="button" tabindex="0" data-action="dash-chart" data-chart="${chart}" title="Klik untuk melihat rincian">
+    <div class="card-head"><h2>${esc(title)}</h2><span class="dash-hint">Klik untuk rincian →</span></div>
+    ${body}
+  </article>`;
+}
+
+function dashProjectsBarsHtml(rows) {
+  if (!rows.length) return `<p class="empty">Belum ada proyek.</p>`;
+  const max = Math.max(...rows.map((r) => r.keluar), 1);
+  return `<div class="dash-proj-list">${rows
+    .map((p) => {
+      const ratio = p.budget ? p.keluar / p.budget : p.keluar / max;
+      const over = p.budget && p.keluar > p.budget;
+      return `<div class="dash-proj-row">
+        <div class="bar-line">
+          <span><strong>${esc(p.code)}</strong> <small>${esc(p.name)}${p.status ? ` · ${esc(p.status)}` : ""}</small></span>
+          <span class="bar-value">${rp(p.keluar)}${p.budget ? ` · ${pct(p.keluar, p.budget)}` : ""}</span>
+        </div>
+        <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Math.max(1, ratio * 100))}%;background:${over ? "var(--red)" : "var(--blue)"}"></div></div>
+        <div class="dash-proj-meta">
+          <span>Anggaran ${p.budget ? rp(p.budget) : "—"}</span>
+          <span>Sisa ${p.budget ? rp(p.budget - p.keluar) : "—"}</span>
+          <span>${p.count} trx</span>
+        </div>
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function dashGroupsHtml(groups) {
+  const names = ["Operasional", "Investasi", "Pendanaan"];
+  const total = groups.reduce((sum, g) => sum + g.keluar, 0);
+  return `<div class="groups">${names
+    .map((name, i) => {
+      const g = groups.find((x) => x.grp === name) || { masuk: 0, keluar: 0, n: 0 };
+      const color = PALETTE[i % PALETTE.length];
+      return `<div class="group-block">
+        <div class="group-top"><strong><i class="dot" style="background:${color}"></i> ${name}</strong><span>${rp(g.keluar)}</span></div>
+        <small>${g.n} transaksi · masuk ${rp(g.masuk)} · ${total ? pct(g.keluar, total) : "—"} dari pengeluaran</small>
+        <div class="progress"><i style="width:${total ? Math.max(1, (g.keluar / total) * 100) : 0}%;background:${color}"></i></div>
+      </div>`;
+    })
+    .join("")}</div>`;
+}
+
+function dashboardView() {
+  if (!db.projects.length) {
+    return `<header class="page-head">
+        <div><h1>Dashboard Keuangan</h1><p>Ringkasan dan kinerja proyek PT. Diande Putra Mandiri</p></div>
+      </header>
+      <div class="empty-state">
+        <strong>Belum ada proyek</strong>
+        <span>Tambahkan proyek untuk mulai mencatat anggaran dan transaksi.</span>
+        <button class="btn primary" data-action="new-project">+ Proyek</button>
+      </div>`;
+  }
+
   const period = ui.period;
-  const totals = grandTotals(period);
-  const ranked = [...totals.rows].sort((a, b) => b.keluar - a.keluar).slice(0, 6);
-  const categories = categoryBreakdown(null, period);
-  const recent = filterTransactions({ period, limit: 8 });
-  const budgeted = totals.rows.filter((p) => p.budget > 0).length;
+  const project = ui.projectId ? projectById(ui.projectId) : null;
+  const pid = project ? project.id : null;
+  const totals = project ? projectTotals(pid, period) : grandTotals(period);
+  const budget = project ? Number(project.budget) || 0 : totals.budget;
+  const spend = totals.keluar;
+  const categories = categoryBreakdown(pid, period);
+  const incomeCats = categoryBreakdown(pid, period, "pemasukan");
+  const groups = groupBreakdown(pid, period);
+  const months = monthlySeries(pid, period);
+  const recent = filterTransactions({ projectId: pid, period, limit: 8 });
+  const allRows = project ? [] : totals.rows;
+  const ranked = [...allRows].sort((a, b) => b.keluar - a.keluar);
+  const budgeted = allRows.filter((p) => p.budget > 0).length;
+  const projectBars = project
+    ? [{ code: project.code, name: project.name, status: project.status, budget, keluar: spend, count: totals.count }]
+    : ranked;
+  const meta = project ? [project.client, project.location].filter(Boolean).join(" · ") : "";
+  const range = project
+    ? (monthRangeLabel(project.start_date, project.end_date) === "—"
+        ? monthRangeLabel(totals.first_date, totals.last_date)
+        : monthRangeLabel(project.start_date, project.end_date))
+    : "";
 
   return `
   <header class="page-head">
-    <div><h1>Ringkasan Semua Proyek</h1><p>Ringkasan keuangan seluruh proyek PT. Diande Putra Mandiri</p></div>
+    <div><h1>Dashboard Keuangan</h1><p>${project ? `${esc(project.code)} · ${esc(project.name)}` : "Ringkasan lengkap seluruh proyek PT. Diande Putra Mandiri"}</p></div>
     <div class="head-actions">
+      <select data-action="dash-project" aria-label="Pilih proyek">${projectOptions(project?.id ?? "", true)}</select>
       <select data-action="period" aria-label="Periode laporan">${periodOptions(period)}</select>
-      <button class="btn" data-action="export-overview">Ekspor Excel</button>
-      ${isProjectAdmin() ? "" : `<button class="btn primary" data-action="new-project">+ Proyek</button>`}
+      ${project ? `<button class="btn" data-action="open-ledger" data-id="${project.id}">Buku kas proyek</button>` : ""}
+      <button class="btn" data-action="${project ? "export-project" : "export-overview"}">Ekspor Excel</button>
+      <button class="btn primary" data-action="new-transaction">+ Transaksi</button>
+      ${isProjectAdmin() ? "" : `<button class="btn" data-action="new-project">+ Proyek</button>`}
     </div>
   </header>
 
-  <section class="kpis">
-    ${kpi("Proyek", totals.projects, `${totals.active} berjalan · ${totals.done} selesai`)}
-    ${kpi(
-      "Total anggaran",
-      totals.budget ? rp(totals.budget) : "—",
-      totals.budget ? `${budgeted} dari ${totals.projects} proyek sudah dianggarkan` : "Belum ada anggaran proyek",
-      totals.budget ? "" : "muted",
-    )}
-    ${kpi("Realisasi pengeluaran", rp(totals.keluar), `${totals.count} transaksi · ${periodLabel(period).toLowerCase()}`)}
-    ${kpi("Saldo kas", rp(totals.net), "Pemasukan − pengeluaran", totals.net < 0 ? "neg" : "pos")}
+  ${project ? `<article class="card banner">
+    <div class="banner-main">
+      <h2>${esc(project.name)}</h2>
+      <div class="banner-chips"><span class="chip">${esc(project.code)}</span>${statusChip(project.status)}</div>
+      <span class="banner-meta">${meta ? `${esc(meta)}  ·  ` : ""}Periode proyek ${esc(range)}${project.note ? `  ·  ${esc(project.note)}` : ""}</span>
+    </div>
+    <div class="banner-side">
+      <span>Anggaran proyek</span>
+      <strong>${budget ? rp(budget) : "Belum diatur"}</strong>
+      ${isProjectAdmin() ? "" : `<button class="btn small" data-action="edit-project" data-id="${project.id}">${budget ? "Ubah proyek" : "Atur anggaran"}</button>`}
+    </div>
+  </article>` : `<article class="card dash-scope-banner">
+    <div class="banner-main">
+      <span class="chip">Semua proyek</span>
+      <span class="banner-meta">${totals.projects} proyek · ${totals.active} berjalan · ${totals.done} selesai · ${periodLabel(period)}</span>
+    </div>
+    <div class="banner-side">
+      <span>Total anggaran</span>
+      <strong>${budget ? rp(budget) : "Belum diatur"}</strong>
+    </div>
+  </article>`}
+
+  <section class="kpis dash-kpis">
+    ${project
+      ? `${dashKpi("Anggaran", budget ? rp(budget) : "Belum diatur", budget ? "Anggaran proyek" : "Isi lewat Atur anggaran", "budget", budget ? "" : "muted", "#0490ec")}
+         ${dashKpi("Realisasi", rp(spend), `${totals.count} transaksi${budget ? ` · ${pct(spend, budget)}` : ""}`, "categories", "", "#7e238b")}
+         ${dashKpi("Sisa anggaran", budget ? rp(budget - spend) : "—", budget ? "Anggaran − realisasi" : "Anggaran belum ditetapkan", "budget", budget ? (budget - spend < 0 ? "neg" : "pos") : "muted", "#6845ab")}
+         ${dashKpi("Pemasukan", rp(totals.masuk), "Penerimaan tercatat", "income", "", "#103c25")}
+         ${dashKpi("Saldo kas", rp(totals.net), "Pemasukan − pengeluaran", "months", totals.net < 0 ? "neg" : "pos", "#435ee5")}`
+      : `${dashKpi("Proyek", totals.projects, `${totals.active} berjalan · ${totals.done} selesai`, "projects", "", "#0490ec")}
+         ${dashKpi("Total anggaran", budget ? rp(budget) : "—", budget ? `${budgeted} dari ${totals.projects} proyek dianggarkan` : "Belum ada anggaran proyek", "budget", budget ? "" : "muted", "#6845ab")}
+         ${dashKpi("Realisasi pengeluaran", rp(spend), `${totals.count} transaksi · ${periodLabel(period).toLowerCase()}`, "categories", "", "#7e238b")}
+         ${dashKpi("Pemasukan", rp(totals.masuk), "Penerimaan tercatat", "income", "", "#103c25")}
+         ${dashKpi("Saldo kas", rp(totals.net), "Pemasukan − pengeluaran", "months", totals.net < 0 ? "neg" : "pos", "#435ee5")}`}
   </section>
 
-  <section class="grid-2">
-    <article class="card">
-      <div class="card-head"><h2>Realisasi per Proyek</h2></div>
-      ${barsHtml(ranked.map((p, i) => ({ label: p.name, sub: `${p.code} · ${p.status}`, value: p.keluar, color: PALETTE[i % PALETTE.length] })))}
-    </article>
-    <article class="card">
-      <div class="card-head"><h2>Komposisi Kategori</h2></div>
-      ${donutHtml(
-        categories.slice(0, 7).map((c) => ({ name: c.name, value: c.total, color: c.color })),
-        categories.map((c) => ({ name: c.name, value: c.total, color: c.color })),
-        "Pengeluaran",
-      )}
-    </article>
+  <section class="dash-grid dash-grid-3-2">
+    ${dashChartCard("months", "Arus Kas Bulanan", monthlyBarsHtml(months))}
+    ${dashChartCard("categories", "Komposisi Biaya", donutHtml(
+      categories.slice(0, 7).map((c) => ({ name: c.name, value: c.total, color: c.color })),
+      categories.map((c) => ({ name: c.name, value: c.total, color: c.color })),
+      "Pengeluaran",
+    ))}
   </section>
 
-  <article class="card">
+  <section class="dash-grid dash-grid-2">
+    ${dashChartCard("groups", "Kelompok Arus Kas", dashGroupsHtml(groups))}
+    ${dashChartCard("income", "Komposisi Pemasukan", donutHtml(
+      incomeCats.slice(0, 7).map((c) => ({ name: c.name, value: c.total, color: c.color })),
+      incomeCats.map((c) => ({ name: c.name, value: c.total, color: c.color })),
+      "Pemasukan",
+    ))}
+  </section>
+
+  ${dashChartCard("projects", project ? "Serapan Anggaran Proyek" : "Serapan Anggaran per Proyek", dashProjectsBarsHtml(projectBars))}
+
+  ${project ? `<article class="card">
+    <div class="card-head"><h2>Rincian per Kategori</h2></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Kategori</th><th>Kelompok</th><th class="num">Trx</th><th class="num">Total</th><th>Porsi</th></tr></thead>
+        <tbody>
+          ${categories.length
+            ? categories
+                .map(
+                  (c) => `<tr>
+                    <td><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</td>
+                    <td>${esc(c.grp)}</td>
+                    <td class="num">${c.n}</td>
+                    <td class="num">${rp(c.total)}</td>
+                    <td>${progressCell(c.total, spend)}</td>
+                  </tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="5"><p class="empty">Belum ada pengeluaran pada periode ini.</p></td></tr>`}
+          <tr>
+            <td class="strong">Total pengeluaran</td><td></td>
+            <td class="num strong">${categories.reduce((sum, c) => sum + c.n, 0)}</td>
+            <td class="num strong">${rp(spend)}</td><td></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </article>` : `<article class="card">
     <div class="card-head"><h2>Kinerja Proyek</h2><span class="legend-more">Klik baris untuk membuka dashboard proyek</span></div>
     <div class="table-wrap">
       <table>
@@ -957,21 +1098,21 @@ function overviewView() {
         </tbody>
       </table>
     </div>
-  </article>
+  </article>`}
 
   <article class="card">
     <div class="card-head"><h2>Transaksi Terbaru</h2></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Kode proyek</th><th>Proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Kode proyek</th>${project ? "" : "<th>Proyek</th>"}<th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th class="num">Aksi</th></tr></thead>
         <tbody>
           ${recent.length
             ? recent
                 .map(
-                  (t) => `<tr class="clickable" data-action="open-project" data-id="${t.project_id}">
+                  (t) => `<tr${project ? "" : ` class="clickable" data-action="open-project" data-id="${t.project_id}"`}>
                     <td>${fmtDate(t.date)}</td>
                     <td>${esc(t.project_code || "—")}</td>
-                    <td>${esc(t.project)}</td>
+                    ${project ? "" : `<td>${esc(t.project)}</td>`}
                     <td>${esc(t.category)}</td>
                     <td>${esc(t.description || "—")}</td>
                     <td>${t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran"}</td>
@@ -980,164 +1121,245 @@ function overviewView() {
                   </tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="8"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
+            : `<tr><td colspan="${project ? 7 : 8}"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
         </tbody>
       </table>
     </div>
   </article>`;
 }
 
-function projectView() {
-  if (!db.projects.length) {
-    return `<header class="page-head">
-        <div><h1>Dashboard Proyek</h1><p>Kinerja biaya, serapan anggaran, dan arus kas per proyek</p></div>
-      </header>
-      <div class="empty-state">
-        <strong>Belum ada proyek</strong>
-        <span>Tambahkan proyek untuk mulai mencatat anggaran dan transaksi.</span>
-        <button class="btn primary" data-action="new-project">+ Proyek</button>
-      </div>`;
+/* ------------------------------------------------- rincian popup dashboard */
+
+function openDashDetail(type) {
+  const period = ui.period;
+  const project = ui.projectId ? projectById(ui.projectId) : null;
+  const pid = project ? project.id : null;
+  const scope = project ? `${project.code} · ${project.name}` : "Semua proyek";
+  const rows = filterTransactions({ projectId: pid, period });
+  const titles = {
+    months: "Arus Kas Bulanan",
+    categories: "Rincian Komposisi Biaya",
+    projects: "Serapan Anggaran per Proyek",
+    groups: "Rincian Kelompok Arus Kas",
+    income: "Rincian Pemasukan",
+    budget: "Rincian Anggaran",
+  };
+  const totalRow = (cols) => `<tr class="dash-total-row">${cols}</tr>`;
+  const emptyRow = (cols, text) => `<tr><td colspan="${cols}"><p class="empty">${esc(text)}</p></td></tr>`;
+  let body = `<p class="empty">Rincian belum tersedia.</p>`;
+
+  if (type === "months") {
+    const months = monthlySeries(pid, period);
+    const per = new Map();
+    for (const t of rows) {
+      const m = String(t.date || "").slice(0, 7);
+      if (!m) continue;
+      const entry = per.get(m) || { n: 0 };
+      entry.n += 1;
+      per.set(m, entry);
+    }
+    const totalIn = months.reduce((s, m) => s + m.masuk, 0);
+    const totalOut = months.reduce((s, m) => s + m.keluar, 0);
+    body = months.length
+      ? `<div class="dash-detail-chart">${monthlyBarsHtml(months)}</div>
+         <div class="table-wrap"><table>
+           <thead><tr><th>Bulan</th><th class="num">Trx</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Selisih</th></tr></thead>
+           <tbody>
+             ${months.map((m) => `<tr>
+               <td class="strong">${monthLabel(m.month)}</td>
+               <td class="num">${per.get(m.month)?.n || 0}</td>
+               <td class="num amount pos">${rp(m.masuk)}</td>
+               <td class="num amount neg">${rp(m.keluar)}</td>
+               <td class="num ${m.masuk - m.keluar < 0 ? "amount neg" : "amount pos"}">${rp(m.masuk - m.keluar)}</td>
+             </tr>`).join("")}
+             ${totalRow(`<td class="strong">Total</td><td class="num strong">${rows.length}</td><td class="num strong">${rp(totalIn)}</td><td class="num strong">${rp(totalOut)}</td><td class="num strong">${rp(totalIn - totalOut)}</td>`)}
+           </tbody>
+         </table></div>`
+      : `<p class="empty">Belum ada transaksi pada periode ini.</p>`;
   }
 
-  const project = projectById(ui.projectId) || db.projects[0];
-  ui.projectId = project.id;
-  const period = ui.period;
-  const totals = projectTotals(project.id, period);
-  const budget = Number(project.budget) || 0;
-  const spend = totals.keluar;
-  const categories = categoryBreakdown(project.id, period);
-  const groups = groupBreakdown(project.id, period);
-  const months = monthlySeries(project.id, period, project.start_date, project.end_date);
-  const recent = filterTransactions({ projectId: project.id, period, limit: 10 });
-  const meta = [project.client, project.location].filter(Boolean).join(" · ");
-  const range = monthRangeLabel(project.start_date, project.end_date) === "—"
-    ? monthRangeLabel(totals.first_date, totals.last_date)
-    : monthRangeLabel(project.start_date, project.end_date);
+  if (type === "categories") {
+    const categories = categoryBreakdown(pid, period);
+    const spend = categories.reduce((s, c) => s + c.total, 0);
+    const top = rows.filter((t) => t.kind === "pengeluaran").sort((a, b) => b.amount - a.amount).slice(0, 10);
+    body = categories.length
+      ? `<div class="dash-detail-chart">${donutHtml(
+          categories.slice(0, 7).map((c) => ({ name: c.name, value: c.total, color: c.color })),
+          categories.map((c) => ({ name: c.name, value: c.total, color: c.color })),
+          "Pengeluaran",
+        )}</div>
+         <div class="table-wrap"><table>
+           <thead><tr><th>Kategori</th><th>Kelompok</th><th class="num">Trx</th><th class="num">Total</th><th class="num">Porsi</th></tr></thead>
+           <tbody>
+             ${categories.map((c) => `<tr>
+               <td class="strong"><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</td>
+               <td>${esc(c.grp)}</td>
+               <td class="num">${c.n}</td>
+               <td class="num">${rp(c.total)}</td>
+               <td class="num">${pct(c.total, spend)}</td>
+             </tr>`).join("")}
+             ${totalRow(`<td class="strong">Total pengeluaran</td><td></td><td class="num strong">${categories.reduce((s, c) => s + c.n, 0)}</td><td class="num strong">${rp(spend)}</td><td class="num strong">100%</td>`)}
+           </tbody>
+         </table></div>
+         ${top.length ? `<div class="dash-detail-sub">Transaksi pengeluaran terbesar</div>
+         <div class="table-wrap"><table>
+           <thead><tr><th>Tanggal</th>${project ? "" : "<th>Proyek</th>"}<th>Kategori</th><th>Keterangan</th><th class="num">Nominal</th></tr></thead>
+           <tbody>
+             ${top.map((t) => `<tr>
+               <td>${fmtDate(t.date)}</td>
+               ${project ? "" : `<td>${esc(t.project_code || t.project || "—")}</td>`}
+               <td>${esc(t.category)}</td>
+               <td>${esc(t.description || "—")}</td>
+               <td class="num amount neg">${rp(-t.amount)}</td>
+             </tr>`).join("")}
+           </tbody>
+         </table></div>` : ""}`
+      : `<p class="empty">Belum ada pengeluaran pada periode ini.</p>`;
+  }
 
-  return `
-  <header class="page-head">
-    <div><h1>Dashboard Proyek</h1><p>Kinerja biaya, serapan anggaran, dan arus kas per proyek</p></div>
-    <div class="head-actions">
-      <select data-action="select-project" aria-label="Pilih proyek">${projectOptions(project.id)}</select>
-      <select data-action="period" aria-label="Periode laporan">${periodOptions(period)}</select>
-      <button class="btn" data-action="open-ledger" data-id="${project.id}">Buku kas proyek</button>
-      <button class="btn" data-action="export-project">Ekspor Excel</button>
-      <button class="btn primary" data-action="new-transaction">+ Transaksi</button>
-    </div>
-  </header>
+  if (type === "income") {
+    const cats = categoryBreakdown(pid, period, "pemasukan");
+    const total = cats.reduce((s, c) => s + c.total, 0);
+    const top = rows.filter((t) => t.kind === "pemasukan").sort((a, b) => b.amount - a.amount).slice(0, 10);
+    body = cats.length
+      ? `<div class="dash-detail-chart">${donutHtml(
+          cats.slice(0, 7).map((c) => ({ name: c.name, value: c.total, color: c.color })),
+          cats.map((c) => ({ name: c.name, value: c.total, color: c.color })),
+          "Pemasukan",
+        )}</div>
+         <div class="table-wrap"><table>
+           <thead><tr><th>Kategori</th><th>Kelompok</th><th class="num">Trx</th><th class="num">Total</th><th class="num">Porsi</th></tr></thead>
+           <tbody>
+             ${cats.map((c) => `<tr>
+               <td class="strong"><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</td>
+               <td>${esc(c.grp)}</td>
+               <td class="num">${c.n}</td>
+               <td class="num">${rp(c.total)}</td>
+               <td class="num">${pct(c.total, total)}</td>
+             </tr>`).join("")}
+             ${totalRow(`<td class="strong">Total pemasukan</td><td></td><td class="num strong">${cats.reduce((s, c) => s + c.n, 0)}</td><td class="num strong">${rp(total)}</td><td class="num strong">100%</td>`)}
+           </tbody>
+         </table></div>
+         ${top.length ? `<div class="dash-detail-sub">Transaksi pemasukan terbesar</div>
+         <div class="table-wrap"><table>
+           <thead><tr><th>Tanggal</th>${project ? "" : "<th>Proyek</th>"}<th>Kategori</th><th>Keterangan</th><th class="num">Nominal</th></tr></thead>
+           <tbody>
+             ${top.map((t) => `<tr>
+               <td>${fmtDate(t.date)}</td>
+               ${project ? "" : `<td>${esc(t.project_code || t.project || "—")}</td>`}
+               <td>${esc(t.category)}</td>
+               <td>${esc(t.description || "—")}</td>
+               <td class="num amount pos">${rp(t.amount)}</td>
+             </tr>`).join("")}
+           </tbody>
+         </table></div>` : ""}`
+      : `<p class="empty">Belum ada pemasukan pada periode ini.</p>`;
+  }
 
-  <article class="card banner">
-    <div class="banner-main">
-      <h2>${esc(project.name)}</h2>
-      <div class="banner-chips"><span class="chip">${esc(project.code)}</span>${statusChip(project.status)}</div>
-      <span class="banner-meta">${meta ? `${esc(meta)}  ·  ` : ""}Periode proyek ${esc(range)}${project.note ? `  ·  ${esc(project.note)}` : ""}</span>
-    </div>
-    <div class="banner-side">
-      <span>Anggaran proyek</span>
-      <strong>${budget ? rp(budget) : "Belum diatur"}</strong>
-      ${isProjectAdmin() ? "" : `<button class="btn small" data-action="edit-project" data-id="${project.id}">${budget ? "Ubah proyek" : "Atur anggaran"}</button>`}
-    </div>
-  </article>
+  if (type === "groups") {
+    const groups = groupBreakdown(pid, period);
+    const total = groups.reduce((s, g) => s + g.keluar, 0);
+    const byGroup = new Map();
+    for (const t of rows) {
+      if (!t.grp || t.grp === "—") continue;
+      const entry = byGroup.get(t.grp) || new Map();
+      const cat = entry.get(t.category) || { name: t.category, color: t.color, keluar: 0, masuk: 0, n: 0 };
+      if (t.kind === "pemasukan") cat.masuk += t.amount;
+      else cat.keluar += t.amount;
+      cat.n += 1;
+      entry.set(t.category, cat);
+      byGroup.set(t.grp, entry);
+    }
+    body = groups.length
+      ? `<div class="dash-detail-chart">${dashGroupsHtml(groups)}</div>
+         <div class="table-wrap"><table>
+           <thead><tr><th>Kelompok</th><th class="num">Masuk</th><th class="num">Keluar</th><th class="num">Selisih</th><th class="num">Trx</th><th class="num">Porsi</th></tr></thead>
+           <tbody>
+             ${["Operasional", "Investasi", "Pendanaan", ...groups.map((g) => g.grp).filter((n) => !["Operasional", "Investasi", "Pendanaan"].includes(n))]
+               .filter((name, i, arr) => arr.indexOf(name) === i)
+               .map((name) => {
+                 const g = groups.find((x) => x.grp === name) || { masuk: 0, keluar: 0, n: 0 };
+                 return `<tr>
+                   <td class="strong">${esc(name)}</td>
+                   <td class="num">${rp(g.masuk)}</td>
+                   <td class="num">${rp(g.keluar)}</td>
+                   <td class="num ${g.masuk - g.keluar < 0 ? "amount neg" : "amount pos"}">${rp(g.masuk - g.keluar)}</td>
+                   <td class="num">${g.n}</td>
+                   <td class="num">${total ? pct(g.keluar, total) : "—"}</td>
+                 </tr>`;
+               })
+               .join("")}
+           </tbody>
+         </table></div>
+         ${[...byGroup.entries()].map(([grp, cats]) => `<div class="dash-detail-sub">${esc(grp)}</div>
+           <div class="table-wrap"><table>
+             <thead><tr><th>Kategori</th><th class="num">Trx</th><th class="num">Masuk</th><th class="num">Keluar</th></tr></thead>
+             <tbody>
+               ${[...cats.values()].sort((a, b) => b.keluar - a.keluar).map((c) => `<tr>
+                 <td><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</td>
+                 <td class="num">${c.n}</td>
+                 <td class="num">${rp(c.masuk)}</td>
+                 <td class="num">${rp(c.keluar)}</td>
+               </tr>`).join("")}
+             </tbody>
+           </table></div>`).join("")}`
+      : `<p class="empty">Belum ada transaksi pada periode ini.</p>`;
+  }
 
-  <section class="kpis">
-    ${kpi("Anggaran", budget ? rp(budget) : "Belum diatur", budget ? periodLabel(period) : "Isi anggaran lewat tombol Atur anggaran", budget ? "" : "muted")}
-    ${kpi("Realisasi", rp(spend), `${totals.count} transaksi${budget ? ` · ${pct(spend, budget)} dari anggaran` : ""}`)}
-    ${kpi(
-      "Sisa anggaran",
-      budget ? rp(budget - spend) : "—",
-      budget ? "Anggaran − realisasi" : "Anggaran belum ditetapkan",
-      budget ? (budget - spend < 0 ? "neg" : "pos") : "muted",
-    )}
-    ${kpi("Pemasukan", rp(totals.masuk), "Penerimaan tercatat")}
-  </section>
-
-  <section class="grid-2">
-    <article class="card">
-      <div class="card-head"><h2>Arus Kas Bulanan</h2></div>
-      ${monthlyBarsHtml(months)}
-    </article>
-    <article class="card">
-      <div class="card-head"><h2>Komposisi Biaya</h2></div>
-      ${donutHtml(
-        categories.slice(0, 7).map((c) => ({ name: c.name, value: c.total, color: c.color })),
-        categories.map((c) => ({ name: c.name, value: c.total, color: c.color })),
-        "Pengeluaran",
-      )}
-    </article>
-  </section>
-
-  <section class="grid-2 bottom">
-    <article class="card">
-      <div class="card-head"><h2>Rincian per Kategori</h2></div>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Kategori</th><th>Kelompok</th><th class="num">Trx</th><th class="num">Total</th><th>Porsi</th></tr></thead>
+  if (type === "projects") {
+    const all = allProjectsSummary(period);
+    const totalBudget = all.reduce((s, p) => s + p.budget, 0);
+    const totalKeluar = all.reduce((s, p) => s + p.keluar, 0);
+    body = all.length
+      ? `<div class="table-wrap"><table>
+          <thead><tr><th>Proyek</th><th>Status</th><th class="num">Anggaran</th><th class="num">Realisasi</th><th class="num">Sisa</th><th class="num">Serapan</th><th class="num">Trx</th></tr></thead>
           <tbody>
-            ${categories.length
-              ? categories
-                  .map(
-                    (c) => `<tr>
-                      <td><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</td>
-                      <td>${esc(c.grp)}</td>
-                      <td class="num">${c.n}</td>
-                      <td class="num">${rp(c.total)}</td>
-                      <td>${progressCell(c.total, spend)}</td>
-                    </tr>`,
-                  )
-                  .join("")
-              : `<tr><td colspan="5"><p class="empty">Belum ada pengeluaran pada periode ini.</p></td></tr>`}
-            <tr>
-              <td class="strong">Total pengeluaran</td><td></td>
-              <td class="num strong">${categories.reduce((sum, c) => sum + c.n, 0)}</td>
-              <td class="num strong">${rp(spend)}</td><td></td>
-            </tr>
+            ${all.map((p) => `<tr${project && p.id === project.id ? ' class="selected"' : ""}>
+              <td class="strong">${esc(p.name)} <small>${esc(p.code)}</small></td>
+              <td>${statusChip(p.status)}</td>
+              <td class="num">${p.budget ? rp(p.budget) : "—"}</td>
+              <td class="num">${rp(p.keluar)}</td>
+              <td class="num ${p.budget && p.sisa < 0 ? "amount neg" : ""}">${p.budget ? rp(p.sisa) : "—"}</td>
+              <td class="num">${p.serapan !== null ? pct(p.keluar, p.budget) : "—"}</td>
+              <td class="num">${p.count}</td>
+            </tr>`).join("")}
+            ${totalRow(`<td class="strong">Total</td><td></td><td class="num strong">${rp(totalBudget)}</td><td class="num strong">${rp(totalKeluar)}</td><td class="num strong">${rp(totalBudget - totalKeluar)}</td><td class="num strong">${totalBudget ? pct(totalKeluar, totalBudget) : "—"}</td><td class="num strong">${all.reduce((s, p) => s + p.count, 0)}</td>`)}
           </tbody>
-        </table>
-      </div>
-    </article>
+        </table></div>`
+      : `<p class="empty">Belum ada proyek.</p>`;
+  }
 
-    <article class="card">
-      <div class="card-head"><h2>Kelompok Arus Kas</h2></div>
-      <div class="groups">
-        ${["Operasional", "Investasi", "Pendanaan"]
-          .map((name) => {
-            const g = groups.find((x) => x.grp === name) || { masuk: 0, keluar: 0, n: 0 };
-            return `<div class="group-block">
-              <div class="group-top"><strong>${name}</strong><span>${rp(g.keluar)}</span></div>
-              <small>${g.n} transaksi${spend ? ` · ${pct(g.keluar, spend)}` : ""}</small>
-              <div class="progress"><i style="width:${spend ? Math.min(100, (g.keluar / spend) * 100) : 0}%"></i></div>
-            </div>`;
-          })
-          .join("")}
-      </div>
-    </article>
-  </section>
+  if (type === "budget") {
+    const all = (project ? allProjectsSummary(period).filter((p) => p.id === project.id) : allProjectsSummary(period));
+    const totalBudget = all.reduce((s, p) => s + p.budget, 0);
+    const totalKeluar = all.reduce((s, p) => s + p.keluar, 0);
+    body = all.length
+      ? `<div class="table-wrap"><table>
+          <thead><tr><th>Proyek</th><th class="num">Anggaran</th><th class="num">Realisasi</th><th class="num">Sisa</th><th>Serapan</th></tr></thead>
+          <tbody>
+            ${all.map((p) => `<tr>
+              <td class="strong">${esc(p.name)} <small>${esc(p.code)}</small></td>
+              <td class="num">${p.budget ? rp(p.budget) : "Belum diatur"}</td>
+              <td class="num">${rp(p.keluar)}</td>
+              <td class="num ${p.budget && p.sisa < 0 ? "amount neg" : ""}">${p.budget ? rp(p.sisa) : "—"}</td>
+              <td>${p.budget ? progressCell(p.keluar, p.budget) : "—"}</td>
+            </tr>`).join("")}
+            ${totalRow(`<td class="strong">Total</td><td class="num strong">${rp(totalBudget)}</td><td class="num strong">${rp(totalKeluar)}</td><td class="num strong">${rp(totalBudget - totalKeluar)}</td><td>${totalBudget ? progressCell(totalKeluar, totalBudget) : "—"}</td>`)}
+          </tbody>
+        </table></div>
+        ${totalBudget ? "" : `<p class="empty">Belum ada proyek yang memiliki anggaran.</p>`}`
+      : `<p class="empty">Belum ada proyek.</p>`;
+  }
 
-  <article class="card">
-    <div class="card-head"><h2>Transaksi Proyek</h2><span class="legend-more">Klik “Buku kas proyek” untuk melihat seluruh transaksi</span></div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Tanggal</th><th>Kode proyek</th><th>Kategori</th><th>Keterangan</th><th>Jenis</th><th class="num">Nominal</th><th class="num">Aksi</th></tr></thead>
-        <tbody>
-          ${recent.length
-            ? recent
-                .map(
-                  (t) => `<tr>
-                    <td>${fmtDate(t.date)}</td>
-                    <td>${esc(t.project_code || "—")}</td>
-                    <td>${esc(t.category)}</td>
-                    <td>${esc(t.description || "—")}</td>
-                    <td>${t.kind === "pemasukan" ? "Pemasukan" : "Pengeluaran"}</td>
-                    <td class="num amount ${t.kind === "pemasukan" ? "pos" : "neg"}">${rp(t.kind === "pemasukan" ? t.amount : -t.amount)}</td>
-                    <td class="num"><button type="button" class="btn small" data-action="edit-transaction" data-id="${t.id}" title="Ubah transaksi">Ubah</button></td>
-                  </tr>`,
-                )
-                .join("")
-            : `<tr><td colspan="7"><p class="empty">Belum ada transaksi pada periode ini.</p></td></tr>`}
-        </tbody>
-      </table>
-    </div>
-  </article>`;
+  const form = showModal({
+    title: titles[type] || "Rincian",
+    subtitle: `${scope} · ${periodLabel(period)}`,
+    body: `<div class="dash-detail">${body}</div>`,
+    submit: "Tutup",
+    onSubmit: async () => {},
+  });
+  form.classList.add("modal-card-wide");
+  form.querySelector("[data-cancel]")?.remove();
 }
 
 /* ------------------------------------------------------------------ buku kas */
@@ -3478,8 +3700,8 @@ function initCashflowCarousel() {
 
 const VIEWS = {
   transactions: cashflowView,
-  overview: overviewView,
-  project: projectView,
+  overview: dashboardView,
+  project: dashboardView,
   ledger: ledgerView,
   reports: reportsView,
   projects: projectsView,
@@ -4781,6 +5003,9 @@ async function handleAction(action, element) {
       Object.assign(ui.ledger, { categoryId: "", kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null });
       return render();
 
+    case "dash-chart":
+      return openDashDetail(element.dataset.chart || "months");
+
     case "export-overview":
       return exportOverview();
 
@@ -4998,6 +5223,14 @@ async function handleAction(action, element) {
   }
 }
 
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" && event.key !== " ") return;
+  const card = event.target.closest(".dash-chart[data-action]");
+  if (!card) return;
+  event.preventDefault();
+  card.click();
+});
+
 document.addEventListener("click", (event) => {
   if (!ui.cashflow.filterOpen) return;
   if (event.target.closest(".filter-pop")) return;
@@ -5009,7 +5242,7 @@ document.addEventListener("click", (event) => {
   const element = event.target.closest("[data-action]");
   if (!element) return;
   const action = element.dataset.action;
-  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind-check", "cashflow-cash-code-check", "cashflow-project", "cashflow-party", "cashflow-period", "cashflow-date-from", "cashflow-date-to", "acct-from", "acct-to", "acct-group", "acct-account"].includes(action)) {
+  if (["period", "select-project", "dash-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind-check", "cashflow-cash-code-check", "cashflow-project", "cashflow-party", "cashflow-period", "cashflow-date-from", "cashflow-date-to", "acct-from", "acct-to", "acct-group", "acct-account"].includes(action)) {
     return; // ditangani pada event change
   }
   event.preventDefault();
@@ -5050,6 +5283,16 @@ document.addEventListener("change", (event) => {
       ui.projectId = id;
       location.hash = `#/project/${id}`;
     }
+    return;
+  }
+  if (action === "dash-project") {
+    const id = Number(element.value) || null;
+    const target = id ? `#/overview/${id}` : "#/overview";
+    if (location.hash === target) {
+      ui.projectId = id;
+      return render();
+    }
+    location.hash = target;
     return;
   }
   if (action === "ledger-project") {
@@ -5362,9 +5605,9 @@ function routeFromHash(autoOpenGroups = false) {
   ui.view = Object.hasOwn(VIEWS, name) ? name : home;
   if (isProjectAdmin() && !PROJECT_ADMIN_VIEWS.has(ui.view)) ui.view = "ledger";
 
-  if (ui.view === "project") {
+  if (ui.view === "overview" || ui.view === "project") {
     const id = Number(parts[1]);
-    if (id && projectById(id)) ui.projectId = id;
+    ui.projectId = id && projectById(id) ? id : null;
   }
   if (ui.view === "ledger") {
     const id = parts[1] ? Number(parts[1]) : null;
