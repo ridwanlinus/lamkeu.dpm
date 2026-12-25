@@ -1711,7 +1711,6 @@ function partySummary(partyId) {
 function partiesView() {
   const rows = partiesSorted();
   const selected = rows.find((row) => row.id === ui.partySelected) || null;
-  const unassigned = (db.cashflow || []).filter((row) => !partyById(row.party_id)).length;
   return `
   <header class="page-head">
     <div><h1>Pihak</h1><p>Master pihak (karyawan, vendor, penerima, PIC) — dipakai di kolom Pihak cashflow untuk laporan pengeluaran per orang atau vendor</p></div>
@@ -1748,7 +1747,7 @@ function partiesView() {
     </div>
   </article>
 
-  <p class="ledger-foot"><span class="summary">${rows.length} pihak${unassigned ? ` · ${unassigned} transaksi cashflow belum punya pihak` : ""}</span></p>`;
+  <p class="ledger-foot"><span class="summary">${rows.length} pihak</span></p>`;
 }
 
 function openPartyModal(partyId = null) {
@@ -1842,14 +1841,16 @@ function reportKodeKasBreakdown(rows) {
     .sort((a, b) => b.masuk + b.keluar - (a.masuk + a.keluar));
 }
 
-/* Nilai aktual kas per pihak: uang masuk − uang keluar yang tercatat atas namanya. */
+/* Nilai aktual kas per pihak: uang masuk − uang keluar yang tercatat atas namanya.
+   Transaksi tanpa pihak tidak ditampilkan di laporan ini. */
 function reportPartyRows() {
   const map = new Map();
   for (const row of db.cashflow || []) {
     const partyId = Number(row.party_id) || 0;
+    if (!partyId) continue;
     const entry = map.get(partyId) || {
       id: partyId,
-      name: partyId ? partyName(partyId) : "Tanpa pihak",
+      name: partyName(partyId),
       count: 0,
       masuk: 0,
       keluar: 0,
