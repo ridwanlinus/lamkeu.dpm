@@ -1204,9 +1204,70 @@ function ledgerSummaryHtml() {
   return `${rows.length} transaksi · Pengeluaran ${rp(keluar)} · Pemasukan ${rp(masuk)} · Saldo ${rp(masuk - keluar)} (${ledgerPeriodLabel()})`;
 }
 
+/* Komposisi pengeluaran per kategori untuk baris buku kas yang sedang tampil. */
+function ledgerCategoryBreakdown(rows = ledgerRows()) {
+  const groups = new Map();
+  for (const row of rows) {
+    if (row.kind !== "pengeluaran") continue;
+    const key = row.category || "—";
+    const entry = groups.get(key) || { name: key, color: row.color || PALETTE[0], n: 0, total: 0 };
+    entry.n += 1;
+    entry.total += Number(row.amount) || 0;
+    groups.set(key, entry);
+  }
+  return [...groups.values()].sort((a, b) => b.total - a.total);
+}
+
+/* Popup charts komposisi kategori, urut dari pengeluaran terbesar ke terkecil. */
+function openLedgerCategoryChart() {
+  const project = ui.ledger.projectId ? projectById(ui.ledger.projectId) : null;
+  const categories = ledgerCategoryBreakdown();
+  const total = categories.reduce((sum, c) => sum + c.total, 0);
+  const body = categories.length
+    ? `<div class="category-chart">
+        ${donutHtml(
+          categories.slice(0, 7).map((c) => ({ name: c.name, value: c.total, color: c.color })),
+          categories.map((c) => ({ name: c.name, value: c.total, color: c.color })),
+          "Pengeluaran",
+        )}
+        <div class="groups">
+          ${categories
+            .map(
+              (c) => `<div class="group-block">
+                <div class="group-top">
+                  <strong><i class="dot" style="background:${c.color}"></i> ${esc(c.name)}</strong>
+                  <span>${rp(c.total)} · ${pct(c.total, total)}</span>
+                </div>
+                <small>${c.n} transaksi</small>
+                <div class="progress"><i style="width:${total ? Math.max(1, (c.total / total) * 100) : 0}%; background:${c.color}"></i></div>
+              </div>`,
+            )
+            .join("")}
+        </div>
+      </div>`
+    : `<p class="modal-text">Belum ada pengeluaran pada filter yang dipilih.</p>`;
+  const form = showModal({
+    title: "Komposisi Kategori",
+    subtitle: `${project ? `${project.code} · ${project.name}` : "Semua proyek"} · ${ledgerPeriodLabel()} · diurutkan dari pengeluaran terbesar ke terkecil.`,
+    body,
+    submit: "Tutup",
+    onSubmit: async () => {},
+  });
+  form.classList.add("modal-card-wide");
+  form.querySelector("[data-cancel]").hidden = true;
+}
+
 function ledgerView() {
   const project = ui.ledger.projectId ? projectById(ui.ledger.projectId) : null;
   const scoped = Boolean(project);
+  const rows = ledgerRows();
+  const categories = ledgerCategoryBreakdown(rows);
+  const spendRows = rows.filter((t) => t.kind === "pengeluaran");
+  const spend = spendRows.reduce((sum, t) => sum + t.amount, 0);
+  const budget = scoped
+    ? Number(project.budget) || 0
+    : db.projects.reduce((sum, p) => sum + (Number(p.budget) || 0), 0);
+  const topCategory = categories[0] || null;
   return `
   <header class="page-head">
     <div>
@@ -1220,6 +1281,26 @@ function ledgerView() {
       <button class="btn primary" data-action="new-transaction">+ Transaksi</button>
     </div>
   </header>
+
+  <section class="kpis compact ledger-kpis">
+    ${kpi(
+      "Total anggaran",
+      budget ? rp(budget) : "Belum diatur",
+      scoped ? (budget ? `${esc(project.code)} · dari Master Proyek` : "Isi anggaran di Master Proyek") : `${db.projects.length} proyek`,
+      budget ? "" : "muted",
+    )}
+    ${kpi(
+      "Realisasi pengeluaran",
+      rp(spend),
+      `${spendRows.length} transaksi pengeluaran${budget ? ` · ${pct(spend, budget)} dari anggaran` : ""}`,
+      budget && spend > budget ? "neg" : "",
+    )}
+    <button type="button" class="kpi kpi-click" data-action="ledger-category-chart" title="Klik untuk melihat charts komposisi kategori">
+      <span class="kpi-label">Komposisi kategori</span>
+      <strong class="kpi-value">${categories.length ? `${categories.length} kategori` : "—"}</strong>
+      <span class="kpi-sub">${topCategory ? `Terbesar: ${esc(topCategory.name)} · ${rp(topCategory.total)} — klik untuk lihat charts` : "Belum ada pengeluaran pada filter ini"}</span>
+    </button>
+  </section>
 
   <article class="card">
     <div class="filters">
@@ -3891,6 +3972,9 @@ async function handleAction(action, element) {
 
     case "view-journal":
       return openJournalDetail(id);
+
+    case "ledger-category-chart":
+      return openLedgerCategoryChart();
 
     case "edit-journal":
       if (!id) return toast("Pilih satu jurnal terlebih dahulu.", "error");
