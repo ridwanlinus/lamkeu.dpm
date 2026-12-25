@@ -2361,7 +2361,7 @@ function printJournal(row) {
   }
   area.innerHTML = `
     <div class="print-kop">
-      <img src="/assets/logo.png" alt="Logo">
+      <img src="/assets/logo-dpm.png" alt="Logo PT DPM">
       <div>
         <strong>PT. DIANDE PUTRA MANDIRI</strong>
         <span>Rincian Jurnal Umum</span>
