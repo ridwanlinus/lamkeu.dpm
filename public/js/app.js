@@ -3219,8 +3219,8 @@ function openCashflowModal(cashflowId = null, preset = {}) {
         </select>`)}
       </div>
       <div class="field-row">
-        ${field("Pihak", `<select name="party_id" id="f-party_id" required>
-          <option value="">— Pilih pihak —</option>
+        ${field("Pihak (opsional)", `<select name="party_id" id="f-party_id">
+          <option value="">— Tanpa pihak —</option>
           ${parties.map((party) => `<option value="${party.id}"${String(selectedParty) === String(party.id) ? " selected" : ""}>${esc(party.name)} (${esc(party.type || "Lainnya")})</option>`).join("")}
         </select>`)}
         ${field("Peran pihak", `<select name="party_role" id="f-party_role">
@@ -3264,7 +3264,6 @@ function openCashflowModal(cashflowId = null, preset = {}) {
       };
       if (!header.date) throw new Error("Tanggal wajib diisi.");
       if (!header.cash_code) throw new Error("Pilih kode kas terlebih dahulu.");
-      if (!header.party_id) throw new Error("Pilih pihak terlebih dahulu. Tambah pihak di menu Pihak bila belum ada.");
       const lines = [...element.querySelectorAll("#tx-lines .tx-line")].map((el) => ({
         rowId: el.dataset.rowId ? Number(el.dataset.rowId) : null,
         category: el.querySelector(".tx-account").value,
@@ -4104,7 +4103,7 @@ async function handleAction(action, element) {
       if (!party) return undefined;
       const yes = await askConfirm({
         title: "Hapus pihak",
-        message: `Hapus pihak "${party.name}"? Pihak yang masih dipakai transaksi cashflow tidak bisa dihapus.`,
+        message: `Hapus pihak "${party.name}"? Transaksi yang memakai pihak ini tetap tersimpan tanpa pihak — cukup dikenali dari kode proyeknya.`,
       });
       if (!yes) return undefined;
       try {
