@@ -5,8 +5,8 @@
 const MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const MONTHS_FULL_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const RP = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
-/* Palet grafik gaya Apple: biru aksi, oranye, hijau, ungu, merah muda. */
-const PALETTE = ["#0066cc", "#ff9500", "#248a3d", "#5e5ce6", "#af52de", "#ff2d55"];
+/* Palet grafik gaya Finara: merah utama, ungu, hijau, biru fokus. */
+const PALETTE = ["#e60023", "#7e238b", "#103c25", "#6845ab", "#435ee5", "#c8c8c1"];
 const GROUP_ORDER = { Operasional: 0, Investasi: 1, Pendanaan: 2 };
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -110,6 +110,8 @@ const ui = {
   cashCodeSelected: null,
   /* Buku kas khusus satu kode kas: #/cash-code/<id>. */
   cashCodeView: { id: null, kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null },
+  /* Laporan akuntansi: filter bersama untuk COA, jurnal efektif, GL, dan laporan. */
+  acct: { from: "", to: "", search: "", account: "", group: "" },
 };
 
 async function api(path, { method = "GET", body } = {}) {
@@ -2134,6 +2136,522 @@ function reportsView() {
   </article>`;
 }
 
+/* ------------------------------------------------------------ akuntansi */
+
+const acctIsAsset = (group) => String(group || "").startsWith("Aset");
+const acctIsLiab = (group) => String(group || "").startsWith("Liabilitas");
+const acctIsEquity = (group) => String(group || "") === "Ekuitas";
+const acctIsCost = (group) => String(group || "").startsWith("HPP");
+const acctIsExpense = (group) => String(group || "").startsWith("Beban");
+const acctIsRevenue = (group) => String(group || "").startsWith("Pendapatan");
+const acctIsDebitNormal = (group) => acctIsAsset(group) || acctIsCost(group) || acctIsExpense(group);
+const acctAccounts = () => [...(db.accounts || [])].sort((a, b) => String(a.code).localeCompare(String(b.code)));
+const acctAccount = (code) => (db.accounts || []).find((a) => a.code === code) || null;
+const acctCell = (value) => (Math.abs(Number(value) || 0) < 0.5 ? "—" : rp(value));
+const acctGroups = () => [...new Set(acctAccounts().map((a) => a.group))];
+
+function acctMovements(from = "", to = "") {
+  const map = new Map();
+  for (const journal of db.journals || []) {
+    const date = String(journal.date || "");
+    if (from && date < from) continue;
+    if (to && date > to) continue;
+    for (const line of journal.lines || []) {
+      const code = String(line.account || "").trim();
+      if (!code) continue;
+      const current = map.get(code) || { debit: 0, credit: 0 };
+      current.debit += Number(line.debit) || 0;
+      current.credit += Number(line.credit) || 0;
+      map.set(code, current);
+    }
+  }
+  return map;
+}
+
+function acctBalanceFor(account, move) {
+  const debit = Number(move?.debit) || 0;
+  const credit = Number(move?.credit) || 0;
+  return acctIsDebitNormal(account?.group) ? debit - credit : credit - debit;
+}
+
+function acctAccountRows(from = ui.acct.from, to = ui.acct.to) {
+  const moves = acctMovements(from, to);
+  return acctAccounts().map((account) => {
+    const move = moves.get(account.code) || { debit: 0, credit: 0 };
+    return { ...account, debit: move.debit, credit: move.credit, saldo: acctBalanceFor(account, move) };
+  });
+}
+
+function acctRangeLabel() {
+  const { from, to } = ui.acct;
+  if (from && to) return `${fmtDate(from)} – ${fmtDate(to)}`;
+  if (from) return `Sejak ${fmtDate(from)}`;
+  if (to) return `Sampai ${fmtDate(to)}`;
+  return "Semua periode";
+}
+
+function acctFilterBar({ search = false, account = false, group = false } = {}) {
+  return `<div class="filters acct-filters">
+    ${group
+      ? `<select data-action="acct-group" aria-label="Kelompok akun"><option value="">Semua kelompok</option>${acctGroups()
+          .map((name) => `<option value="${esc(name)}"${ui.acct.group === name ? " selected" : ""}>${esc(name)}</option>`)
+          .join("")}</select>`
+      : ""}
+    ${account
+      ? `<select data-action="acct-account" aria-label="Pilih akun"><option value="">Semua akun</option>${acctAccounts()
+          .map((a) => `<option value="${esc(a.code)}"${ui.acct.account === a.code ? " selected" : ""}>${esc(a.code)} - ${esc(a.name)}</option>`)
+          .join("")}</select>`
+      : ""}
+    ${search
+      ? `<input type="search" class="search" id="acct-search" data-acct-search placeholder="Cari akun, nomor jurnal, atau keterangan..." value="${esc(ui.acct.search)}">`
+      : ""}
+    <label class="date-field"><span>Dari</span><input type="date" data-action="acct-from" value="${esc(ui.acct.from)}"></label>
+    <label class="date-field"><span>Sampai</span><input type="date" data-action="acct-to" value="${esc(ui.acct.to)}"></label>
+    <button class="btn" data-action="acct-reset">Reset</button>
+  </div>`;
+}
+
+function acctFilterLines() {
+  const { from, to, account, search } = ui.acct;
+  const query = String(search || "").trim().toLowerCase();
+  const out = [];
+  for (const journal of db.journals || []) {
+    const date = String(journal.date || "");
+    if (from && date < from) continue;
+    if (to && date > to) continue;
+    for (const line of journal.lines || []) {
+      const code = String(line.account || "").trim();
+      if (account && code !== account) continue;
+      const name = acctAccount(code)?.name || "";
+      const group = acctAccount(code)?.group || "";
+      const row = {
+        journal_id: journal.id,
+        date,
+        ref: journal.ref || "",
+        description: journal.description || "",
+        account: code,
+        name,
+        group,
+        memo: line.memo || "",
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+      };
+      if (query) {
+        const hay = `${row.ref} ${row.description} ${row.account} ${row.name} ${row.group} ${row.memo}`.toLowerCase();
+        if (!hay.includes(query)) continue;
+      }
+      out.push(row);
+    }
+  }
+  return out.sort(
+    (a, b) =>
+      String(a.date).localeCompare(String(b.date)) ||
+      journalRefSeq(a.ref) - journalRefSeq(b.ref) ||
+      String(a.account).localeCompare(String(b.account)),
+  );
+}
+
+function acctIncomeStatement(from = ui.acct.from, to = ui.acct.to) {
+  const rows = acctAccountRows(from, to).filter((row) => Math.abs(row.saldo) >= 0.5);
+  const pick = (fn) => rows.filter((row) => fn(row.group));
+  const operating = pick((g) => acctIsRevenue(g) && g !== "Pendapatan Lain");
+  const otherIncome = pick((g) => g === "Pendapatan Lain");
+  const cost = pick(acctIsCost);
+  const opex = pick((g) => g === "Beban Operasional");
+  const otherExpense = pick((g) => g === "Beban Lain");
+  const sum = (list) => list.reduce((total, row) => total + row.saldo, 0);
+  const revenue = sum(operating);
+  const hpp = sum(cost);
+  const gross = revenue - hpp;
+  const opexTotal = sum(opex);
+  const operatingProfit = gross - opexTotal;
+  const otherIncomeTotal = sum(otherIncome);
+  const otherExpenseTotal = sum(otherExpense);
+  const netIncome = operatingProfit + otherIncomeTotal - otherExpenseTotal;
+  return { operating, otherIncome, cost, opex, otherExpense, revenue, hpp, gross, opexTotal, operatingProfit, otherIncomeTotal, otherExpenseTotal, netIncome };
+}
+
+function acctBalanceSheet(from = ui.acct.from, to = ui.acct.to) {
+  const rows = acctAccountRows(from, to);
+  const withBalance = rows.filter((row) => Math.abs(row.saldo) >= 0.5 || row.debit || row.credit);
+  const pick = (fn) => withBalance.filter((row) => fn(row.group));
+  const assetsCurrent = pick((g) => acctIsAsset(g) && !String(g).includes("Tetap"));
+  const assetsFixed = pick((g) => acctIsAsset(g) && String(g).includes("Tetap"));
+  const liabCurrent = pick((g) => acctIsLiab(g) && String(g).includes("Pendek"));
+  const liabLong = pick((g) => acctIsLiab(g) && !String(g).includes("Pendek"));
+  const equityRows = pick(acctIsEquity);
+  const sum = (list) => list.reduce((total, row) => total + row.saldo, 0);
+  const pl = acctIncomeStatement(from, to);
+  const assets = sum(assetsCurrent) + sum(assetsFixed);
+  const liabilities = sum(liabCurrent) + sum(liabLong);
+  const equityAccounts = sum(equityRows);
+  const totalEquity = equityAccounts + pl.netIncome;
+  return {
+    assetsCurrent, assetsFixed, liabCurrent, liabLong, equityRows,
+    assetsCurrentTotal: sum(assetsCurrent), assetsFixedTotal: sum(assetsFixed), assets,
+    liabCurrentTotal: sum(liabCurrent), liabLongTotal: sum(liabLong), liabilities,
+    equityAccounts, netIncome: pl.netIncome, totalEquity, totalLiabEquity: liabilities + totalEquity,
+  };
+}
+
+function acctLastMonths(count = 12) {
+  const end = parseIso(ui.acct.to) || new Date();
+  const list = [];
+  for (let i = count - 1; i >= 0; i -= 1) {
+    const start = new Date(end.getFullYear(), end.getMonth() - i, 1);
+    const monthEnd = new Date(end.getFullYear(), end.getMonth() - i + 1, 0);
+    list.push({
+      ym: `${monthEnd.getFullYear()}-${pad(monthEnd.getMonth() + 1)}`,
+      label: monthLabel(`${monthEnd.getFullYear()}-${pad(monthEnd.getMonth() + 1)}`),
+      start: ymd(start),
+      end: ymd(monthEnd),
+    });
+  }
+  return list;
+}
+
+function prevIsoDate(iso) {
+  const d = parseIso(iso);
+  if (!d) return "";
+  d.setDate(d.getDate() - 1);
+  return ymd(d);
+}
+
+/* ---- halaman: Chart of Accounts ---- */
+
+function coaView() {
+  const query = String(ui.acct.search || "").trim().toLowerCase();
+  const rows = acctAccountRows().filter((row) => {
+    if (ui.acct.group && row.group !== ui.acct.group) return false;
+    if (query && !`${row.code} ${row.name} ${row.group}`.toLowerCase().includes(query)) return false;
+    return true;
+  });
+  const totalDebit = rows.reduce((total, row) => total + row.debit, 0);
+  const totalCredit = rows.reduce((total, row) => total + row.credit, 0);
+  return `
+  <header class="page-head">
+    <div><h1>Chart of Accounts</h1><p>Daftar akun COA PT. Diande Putra Mandiri beserta kelompok, saldo normal, dan mutasinya. Periode: ${esc(acctRangeLabel())}.</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="export-coa">Ekspor Excel</button>
+    </div>
+  </header>
+  <article class="card card-tight">${acctFilterBar({ search: true, group: true })}</article>
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Kode</th><th>Nama Akun</th><th>Kelompok</th><th>Saldo Normal</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows.map((row) => `<tr>
+                <td class="strong">${esc(row.code)}</td>
+                <td>${esc(row.name)}</td>
+                <td><span class="chip gray">${esc(row.group)}</span></td>
+                <td>${acctIsDebitNormal(row.group) ? "Debit" : "Kredit"}</td>
+                <td class="num">${acctCell(row.debit)}</td>
+                <td class="num">${acctCell(row.credit)}</td>
+                <td class="num strong">${acctCell(row.saldo)}</td>
+              </tr>`).join("")
+            : `<tr><td colspan="7"><p class="empty">Tidak ada akun yang cocok.</p></td></tr>`}
+          ${rows.length ? `<tr class="acct-total"><td colspan="4">Total</td><td class="num">${acctCell(totalDebit)}</td><td class="num">${acctCell(totalCredit)}</td><td class="num">${acctCell(totalDebit - totalCredit)}</td></tr>` : ""}
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+/* ---- halaman: Jurnal Efektif ---- */
+
+function jurnalEfektifView() {
+  const rows = acctFilterLines();
+  const totalDebit = rows.reduce((total, row) => total + row.debit, 0);
+  const totalCredit = rows.reduce((total, row) => total + row.credit, 0);
+  return `
+  <header class="page-head">
+    <div><h1>Jurnal Efektif</h1><p>Semua baris jurnal perusahaan dalam satu daftar. Filter akun, tanggal, atau cari nomor jurnal dan keterangan. Periode: ${esc(acctRangeLabel())}.</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="export-jurnal-efektif">Ekspor Excel</button>
+    </div>
+  </header>
+  <article class="card card-tight">${acctFilterBar({ search: true, account: true })}</article>
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tanggal</th><th>No. Jurnal</th><th>Keterangan</th><th>Kode</th><th>Nama Akun</th><th>Kelompok</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows.map((row) => `<tr>
+                <td>${esc(fmtDate(row.date))}</td>
+                <td class="strong"><button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}">${esc(row.ref || "—")}</button></td>
+                <td>${esc(row.description || "—")}</td>
+                <td>${esc(row.account)}</td>
+                <td>${esc(row.name || "—")}</td>
+                <td>${esc(row.group || "—")}</td>
+                <td>${esc(row.memo || "—")}</td>
+                <td class="num">${acctCell(row.debit)}</td>
+                <td class="num">${acctCell(row.credit)}</td>
+              </tr>`).join("")
+            : `<tr><td colspan="9"><p class="empty">Tidak ada baris jurnal untuk filter ini.</p></td></tr>`}
+          ${rows.length ? `<tr class="acct-total"><td colspan="7">Total</td><td class="num">${acctCell(totalDebit)}</td><td class="num">${acctCell(totalCredit)}</td></tr>` : ""}
+        </tbody>
+      </table>
+    </div>
+    <p class="ledger-foot"><span class="summary">${rows.length} baris · Debit ${rp(totalDebit)} · Kredit ${rp(totalCredit)}${Math.abs(totalDebit - totalCredit) < 0.5 ? " · seimbang" : ""}</span></p>
+  </article>`;
+}
+
+/* ---- halaman: General Ledger ---- */
+
+function generalLedgerView() {
+  const accounts = acctAccounts();
+  const code = ui.acct.account && accounts.some((a) => a.code === ui.acct.account) ? ui.acct.account : "1104";
+  const account = acctAccount(code) || { code: "", name: "", group: "" };
+  ui.acct.account = code;
+  const openingDate = ui.acct.from ? prevIsoDate(ui.acct.from) : "";
+  const openingMove = openingDate ? acctMovements("", openingDate).get(code) : null;
+  const opening = openingMove ? acctBalanceFor(account, openingMove) : 0;
+  const lines = acctFilterLines().filter((row) => row.account === code);
+  let running = opening;
+  const shown = lines.map((row) => {
+    const signed = row.debit - row.credit;
+    running += acctIsDebitNormal(account.group) ? signed : -signed;
+    return { ...row, saldo: running };
+  });
+  const totalDebit = lines.reduce((total, row) => total + row.debit, 0);
+  const totalCredit = lines.reduce((total, row) => total + row.credit, 0);
+  return `
+  <header class="page-head">
+    <div><h1>General Ledger</h1><p>Mutasi dan saldo berjalan per akun. Periode: ${esc(acctRangeLabel())}.</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="export-general-ledger">Ekspor Excel</button>
+    </div>
+  </header>
+  <article class="card card-tight">${acctFilterBar({ account: true })}</article>
+  <article class="card">
+    <div class="card-head">
+      <h2>${esc(account.code)} - ${esc(account.name)}</h2>
+      <span class="chip gray">${esc(account.group || "—")} · saldo normal ${acctIsDebitNormal(account.group) ? "Debit" : "Kredit"}</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tanggal</th><th>No. Jurnal</th><th>Keterangan</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead>
+        <tbody>
+          <tr><td colspan="6" class="strong">Saldo awal${openingDate ? ` per ${esc(fmtDate(openingDate))}` : ""}</td><td class="num strong">${acctCell(opening)}</td></tr>
+          ${shown.length
+            ? shown.map((row) => `<tr>
+                <td>${esc(fmtDate(row.date))}</td>
+                <td class="strong"><button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}">${esc(row.ref || "—")}</button></td>
+                <td>${esc(row.description || "—")}</td>
+                <td>${esc(row.memo || "—")}</td>
+                <td class="num">${acctCell(row.debit)}</td>
+                <td class="num">${acctCell(row.credit)}</td>
+                <td class="num">${acctCell(row.saldo)}</td>
+              </tr>`).join("")
+            : `<tr><td colspan="7"><p class="empty">Belum ada mutasi untuk akun ini pada periode ini.</p></td></tr>`}
+          <tr class="acct-total"><td colspan="4">Total mutasi</td><td class="num">${acctCell(totalDebit)}</td><td class="num">${acctCell(totalCredit)}</td><td class="num">${acctCell(running)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+/* ---- halaman: Trial Balance ---- */
+
+function trialBalanceView() {
+  const rows = acctAccountRows().filter((row) => row.debit || row.credit);
+  const totalDebit = rows.reduce((total, row) => total + (row.saldo > 0 ? row.saldo : 0), 0);
+  const totalCredit = rows.reduce((total, row) => total + (row.saldo < 0 ? -row.saldo : 0), 0);
+  const diff = totalDebit - totalCredit;
+  return `
+  <header class="page-head">
+    <div><h1>Trial Balance</h1><p>Neraca saldo per akun. Periode: ${esc(acctRangeLabel())}. Total debit harus sama dengan total kredit.</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="export-trial-balance">Ekspor Excel</button>
+    </div>
+  </header>
+  <article class="card card-tight">${acctFilterBar({})}</article>
+  <section class="kpis ledger-kpis">
+    ${kpi("Total debit", rp(totalDebit), `${rows.length} akun bermutasi`)}
+    ${kpi("Total kredit", rp(totalCredit), acctRangeLabel())}
+    ${kpi("Selisih", rp(diff), Math.abs(diff) < 0.5 ? "Seimbang" : "Periksa jurnal", Math.abs(diff) < 0.5 ? "pos" : "neg")}
+  </section>
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Kode</th><th>Nama Akun</th><th>Kelompok</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows.map((row) => `<tr>
+                <td class="strong">${esc(row.code)}</td>
+                <td>${esc(row.name)}</td>
+                <td>${esc(row.group)}</td>
+                <td class="num">${row.saldo > 0 ? acctCell(row.saldo) : "—"}</td>
+                <td class="num">${row.saldo < 0 ? acctCell(-row.saldo) : "—"}</td>
+              </tr>`).join("")
+            : `<tr><td colspan="5"><p class="empty">Belum ada mutasi jurnal.</p></td></tr>`}
+          ${rows.length ? `<tr class="acct-total"><td colspan="3">Total</td><td class="num">${acctCell(totalDebit)}</td><td class="num">${acctCell(totalCredit)}</td></tr>` : ""}
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+/* ---- halaman: Laba Rugi ---- */
+
+function acctIncomeSection(title, list, totalLabel, total) {
+  if (!list.length) return "";
+  return `<tr class="acct-section"><td colspan="2">${esc(title)}</td></tr>
+    ${list.map((row) => `<tr><td><span class="acct-code">${esc(row.code)}</span> ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
+    <tr class="acct-sub"><td>${esc(totalLabel)}</td><td class="num">${acctCell(total)}</td></tr>`;
+}
+
+function incomeStatementView() {
+  const pl = acctIncomeStatement();
+  const months = acctLastMonths(12).map((month) => ({ ...month, ...acctIncomeStatement(month.start, month.end) }));
+  return `
+  <header class="page-head">
+    <div><h1>Laba Rugi</h1><p>Pendapatan, harga pokok, beban, dan laba bersih. Periode: ${esc(acctRangeLabel())}.</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="export-income-statement">Ekspor Excel</button>
+    </div>
+  </header>
+  <article class="card card-tight">${acctFilterBar({})}</article>
+  <section class="kpis">
+    ${kpi("Total pendapatan", rp(pl.revenue + pl.otherIncomeTotal), acctRangeLabel())}
+    ${kpi("Laba kotor", rp(pl.gross), `HPP ${rp(pl.hpp)}`, pl.gross >= 0 ? "pos" : "neg")}
+    ${kpi("Laba operasional", rp(pl.operatingProfit), `Beban operasional ${rp(pl.opexTotal)}`, pl.operatingProfit >= 0 ? "pos" : "neg")}
+    ${kpi("Laba bersih", rp(pl.netIncome), pl.netIncome >= 0 ? "Laba" : "Rugi", pl.netIncome >= 0 ? "pos" : "neg")}
+  </section>
+  <article class="card">
+    <div class="card-head"><h2>Rincian Laba Rugi</h2><span class="chip gray">${esc(acctRangeLabel())}</span></div>
+    <div class="table-wrap">
+      <table class="acct-report">
+        <thead><tr><th>Akun</th><th class="num">Jumlah</th></tr></thead>
+        <tbody>
+          ${acctIncomeSection("Pendapatan", pl.operating, "Total pendapatan", pl.revenue)}
+          ${acctIncomeSection("Harga Pokok Penjualan", pl.cost, "Total HPP", pl.hpp)}
+          <tr class="acct-sub"><td>Laba kotor</td><td class="num">${acctCell(pl.gross)}</td></tr>
+          ${acctIncomeSection("Beban Operasional", pl.opex, "Total beban operasional", pl.opexTotal)}
+          <tr class="acct-sub"><td>Laba operasional</td><td class="num">${acctCell(pl.operatingProfit)}</td></tr>
+          ${acctIncomeSection("Pendapatan Lain", pl.otherIncome, "Total pendapatan lain", pl.otherIncomeTotal)}
+          ${acctIncomeSection("Beban Lain", pl.otherExpense, "Total beban lain", pl.otherExpenseTotal)}
+          <tr class="acct-total"><td>Laba (rugi) bersih</td><td class="num">${acctCell(pl.netIncome)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </article>
+  <article class="card">
+    <div class="card-head"><h2>Ringkasan 12 Bulan</h2><span class="chip gray">per bulan</span></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Bulan</th><th class="num">Pendapatan</th><th class="num">HPP</th><th class="num">Laba Kotor</th><th class="num">Beban Operasional</th><th class="num">Laba Bersih</th></tr></thead>
+        <tbody>
+          ${months.map((m) => `<tr>
+            <td class="strong">${esc(m.label)}</td>
+            <td class="num">${acctCell(m.revenue)}</td>
+            <td class="num">${acctCell(m.hpp)}</td>
+            <td class="num">${acctCell(m.gross)}</td>
+            <td class="num">${acctCell(m.opexTotal)}</td>
+            <td class="num strong">${acctCell(m.netIncome)}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+/* ---- halaman: Balance Sheet ---- */
+
+function acctBalanceSection(title, list, totalLabel, total) {
+  if (!list.length) return "";
+  return `<tr class="acct-section"><td colspan="2">${esc(title)}</td></tr>
+    ${list.map((row) => `<tr><td><span class="acct-code">${esc(row.code)}</span> ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
+    <tr class="acct-sub"><td>${esc(totalLabel)}</td><td class="num">${acctCell(total)}</td></tr>`;
+}
+
+function balanceSheetView() {
+  const bs = acctBalanceSheet();
+  const diff = bs.assets - bs.totalLiabEquity;
+  return `
+  <header class="page-head">
+    <div><h1>Balance Sheet</h1><p>Posisi keuangan: aset, liabilitas, dan ekuitas. Periode: ${esc(acctRangeLabel())}.</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="export-balance-sheet">Ekspor Excel</button>
+    </div>
+  </header>
+  <article class="card card-tight">${acctFilterBar({})}</article>
+  <section class="kpis ledger-kpis">
+    ${kpi("Total aset", rp(bs.assets), acctRangeLabel())}
+    ${kpi("Total liabilitas", rp(bs.liabilities), "Jangka pendek + panjang")}
+    ${kpi("Total ekuitas", rp(bs.totalEquity), `Termasuk laba bersih ${rp(bs.netIncome)}`, bs.totalEquity >= 0 ? "pos" : "neg")}
+  </section>
+  <article class="card">
+    <div class="card-head"><h2>Aset</h2><span class="chip gray">${esc(acctRangeLabel())}</span></div>
+    <div class="table-wrap">
+      <table class="acct-report">
+        <thead><tr><th>Akun</th><th class="num">Jumlah</th></tr></thead>
+        <tbody>
+          ${acctBalanceSection("Aset Lancar", bs.assetsCurrent, "Total aset lancar", bs.assetsCurrentTotal)}
+          ${acctBalanceSection("Aset Tetap", bs.assetsFixed, "Total aset tetap", bs.assetsFixedTotal)}
+          <tr class="acct-total"><td>Total aset</td><td class="num">${acctCell(bs.assets)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </article>
+  <article class="card">
+    <div class="card-head"><h2>Liabilitas dan Ekuitas</h2><span class="chip gray">${esc(acctRangeLabel())}</span></div>
+    <div class="table-wrap">
+      <table class="acct-report">
+        <thead><tr><th>Akun</th><th class="num">Jumlah</th></tr></thead>
+        <tbody>
+          ${acctBalanceSection("Liabilitas Jangka Pendek", bs.liabCurrent, "Total liabilitas jangka pendek", bs.liabCurrentTotal)}
+          ${acctBalanceSection("Liabilitas Jangka Panjang", bs.liabLong, "Total liabilitas jangka panjang", bs.liabLongTotal)}
+          <tr class="acct-sub"><td>Total liabilitas</td><td class="num">${acctCell(bs.liabilities)}</td></tr>
+          <tr class="acct-section"><td colspan="2">Ekuitas</td></tr>
+          ${bs.equityRows.map((row) => `<tr><td><span class="acct-code">${esc(row.code)}</span> ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
+          <tr><td>Laba (rugi) periode berjalan</td><td class="num">${acctCell(bs.netIncome)}</td></tr>
+          <tr class="acct-sub"><td>Total ekuitas</td><td class="num">${acctCell(bs.totalEquity)}</td></tr>
+          <tr class="acct-total"><td>Total liabilitas dan ekuitas</td><td class="num">${acctCell(bs.totalLiabEquity)}</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="ledger-foot"><span class="summary">${Math.abs(diff) < 0.5 ? "Aset sama dengan liabilitas dan ekuitas (seimbang)." : `Selisih aset terhadap liabilitas dan ekuitas: ${rp(diff)}.`}</span></p>
+  </article>`;
+}
+
+/* ---- halaman: Posisi Keuangan 12 Bulan ---- */
+
+function financialPositionView() {
+  const months = acctLastMonths(12).map((month) => ({ ...month, bs: acctBalanceSheet("", month.end) }));
+  const rows = [
+    ["Aset lancar", (bs) => bs.assetsCurrentTotal],
+    ["Aset tetap", (bs) => bs.assetsFixedTotal],
+    ["Total aset", (bs) => bs.assets, "total"],
+    ["Liabilitas jangka pendek", (bs) => bs.liabCurrentTotal],
+    ["Liabilitas jangka panjang", (bs) => bs.liabLongTotal],
+    ["Total liabilitas", (bs) => bs.liabilities, "sub"],
+    ["Total ekuitas", (bs) => bs.totalEquity, "sub"],
+    ["Total liabilitas dan ekuitas", (bs) => bs.totalLiabEquity, "total"],
+  ];
+  return `
+  <header class="page-head">
+    <div><h1>Posisi Keuangan 12 Bulan</h1><p>Aset, liabilitas, dan ekuitas pada akhir setiap bulan selama 12 bulan terakhir.</p></div>
+    <div class="head-actions">
+      <button class="btn" data-action="export-financial-position">Ekspor Excel</button>
+    </div>
+  </header>
+  <article class="card">
+    <div class="table-wrap">
+      <table class="acct-month-table">
+        <thead><tr><th>Keterangan</th>${months.map((m) => `<th class="num">${esc(m.label)}</th>`).join("")}</tr></thead>
+        <tbody>
+          ${rows.map(([label, fn, tone]) => `<tr class="${tone === "total" ? "acct-total" : tone === "sub" ? "acct-sub" : ""}"><td>${esc(label)}</td>${months.map((m) => `<td class="num">${acctCell(fn(m.bs))}</td>`).join("")}</tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+    <p class="ledger-foot"><span class="summary">Angka dihitung dari saldo jurnal sampai akhir bulan yang bersangkutan.</span></p>
+  </article>`;
+}
+
 /* ---------------------------------------------------------------- jurnal */
 
 function journalAccountName(code) {
@@ -2973,6 +3491,13 @@ const VIEWS = {
   cashflow: cashflowView,
   assets: assetsView,
   users: usersView,
+  coa: coaView,
+  "jurnal-efektif": jurnalEfektifView,
+  "general-ledger": generalLedgerView,
+  "trial-balance": trialBalanceView,
+  "income-statement": incomeStatementView,
+  "balance-sheet": balanceSheetView,
+  "financial-position": financialPositionView,
 };
 
 /* -------------------------------------------------------------------- modal */
@@ -3758,6 +4283,167 @@ async function exportCashCode() {
   });
 }
 
+/* ---------------------------------------------------------- ekspor akuntansi */
+
+async function exportCoa() {
+  const rows = acctAccountRows();
+  await exportReport({
+    filename: `COA-DPM-${todayIso()}`,
+    sheetTitle: "Chart of Accounts",
+    title: "Chart of Accounts — PT. Diande Putra Mandiri",
+    meta: `Periode: ${acctRangeLabel()}`,
+    headers: ["Kode", "Nama Akun", "Kelompok", "Saldo Normal", "Debit", "Kredit", "Saldo"],
+    rows: rows.map((row) => [row.code, row.name, row.group, acctIsDebitNormal(row.group) ? "Debit" : "Kredit", row.debit, row.credit, row.saldo]),
+    summary: [
+      ["Total debit", rows.reduce((total, row) => total + row.debit, 0)],
+      ["Total kredit", rows.reduce((total, row) => total + row.credit, 0)],
+    ],
+    moneyCols: [4, 5, 6],
+  });
+}
+
+async function exportJurnalEfektif() {
+  const rows = acctFilterLines();
+  await exportReport({
+    filename: `Jurnal-Efektif-${todayIso()}`,
+    sheetTitle: "Jurnal Efektif",
+    title: `Jurnal Efektif — ${acctRangeLabel()}`,
+    meta: `Total ${rows.length} baris`,
+    headers: ["Tanggal", "No. Jurnal", "Keterangan", "Kode Akun", "Nama Akun", "Kelompok", "Memo", "Debit", "Kredit"],
+    rows: rows.map((row) => [fmtDate(row.date), row.ref, row.description, row.account, row.name, row.group, row.memo, row.debit, row.credit]),
+    summary: [
+      ["Total debit", rows.reduce((total, row) => total + row.debit, 0)],
+      ["Total kredit", rows.reduce((total, row) => total + row.credit, 0)],
+    ],
+    moneyCols: [7, 8],
+  });
+}
+
+async function exportGeneralLedger() {
+  const account = acctAccount(ui.acct.account) || { code: "", name: "", group: "" };
+  const code = account.code;
+  if (!code) return;
+  const lines = acctFilterLines().filter((row) => row.account === code);
+  const openingMove = ui.acct.from ? acctMovements("", prevIsoDate(ui.acct.from)).get(code) : null;
+  let running = openingMove ? acctBalanceFor(account, openingMove) : 0;
+  const bodyRows = lines.map((row) => {
+    const signed = row.debit - row.credit;
+    running += acctIsDebitNormal(account.group) ? signed : -signed;
+    return [fmtDate(row.date), row.ref, row.description, row.memo, row.debit, row.credit, running];
+  });
+  await exportReport({
+    filename: `General-Ledger-${code}-${todayIso()}`,
+    sheetTitle: "General Ledger",
+    title: `General Ledger ${code} - ${account.name}`,
+    meta: `Periode: ${acctRangeLabel()}`,
+    headers: ["Tanggal", "No. Jurnal", "Keterangan", "Memo", "Debit", "Kredit", "Saldo"],
+    rows: bodyRows,
+    summary: [["Saldo akhir", running]],
+    moneyCols: [4, 5, 6],
+  });
+}
+
+async function exportTrialBalance() {
+  const rows = acctAccountRows().filter((row) => row.debit || row.credit);
+  const totalDebit = rows.reduce((total, row) => total + (row.saldo > 0 ? row.saldo : 0), 0);
+  const totalCredit = rows.reduce((total, row) => total + (row.saldo < 0 ? -row.saldo : 0), 0);
+  await exportReport({
+    filename: `Trial-Balance-${todayIso()}`,
+    sheetTitle: "Trial Balance",
+    title: `Trial Balance — ${acctRangeLabel()}`,
+    meta: `Total debit ${rp(totalDebit)} · Total kredit ${rp(totalCredit)}`,
+    headers: ["Kode", "Nama Akun", "Kelompok", "Debit", "Kredit"],
+    rows: rows.map((row) => [row.code, row.name, row.group, row.saldo > 0 ? row.saldo : 0, row.saldo < 0 ? -row.saldo : 0]),
+    summary: [["Total", totalDebit, totalCredit]],
+    moneyCols: [3, 4],
+  });
+}
+
+async function exportIncomeStatement() {
+  const pl = acctIncomeStatement();
+  const bodyRows = [];
+  const push = (title, list) => {
+    if (!list.length) return;
+    bodyRows.push([title, ""]);
+    for (const row of list) bodyRows.push([`${row.code} ${row.name}`, row.saldo]);
+  };
+  push("Pendapatan", pl.operating);
+  push("Harga Pokok Penjualan", pl.cost);
+  push("Beban Operasional", pl.opex);
+  push("Pendapatan Lain", pl.otherIncome);
+  push("Beban Lain", pl.otherExpense);
+  await exportReport({
+    filename: `Laba-Rugi-${todayIso()}`,
+    sheetTitle: "Laba Rugi",
+    title: `Laba Rugi — ${acctRangeLabel()}`,
+    meta: "Disusun dari baris jurnal perusahaan",
+    headers: ["Akun", "Jumlah"],
+    rows: bodyRows,
+    summary: [
+      ["Total pendapatan", pl.revenue + pl.otherIncomeTotal],
+      ["Laba kotor", pl.gross],
+      ["Laba operasional", pl.operatingProfit],
+      ["Laba (rugi) bersih", pl.netIncome],
+    ],
+    moneyCols: [1],
+  });
+}
+
+async function exportBalanceSheet() {
+  const bs = acctBalanceSheet();
+  const bodyRows = [];
+  const push = (title, list) => {
+    if (!list.length) return;
+    bodyRows.push([title, ""]);
+    for (const row of list) bodyRows.push([`${row.code} ${row.name}`, row.saldo]);
+  };
+  push("Aset Lancar", bs.assetsCurrent);
+  push("Aset Tetap", bs.assetsFixed);
+  bodyRows.push(["Total aset", bs.assets]);
+  push("Liabilitas Jangka Pendek", bs.liabCurrent);
+  push("Liabilitas Jangka Panjang", bs.liabLong);
+  push("Ekuitas", bs.equityRows);
+  bodyRows.push(["Laba (rugi) periode berjalan", bs.netIncome]);
+  await exportReport({
+    filename: `Balance-Sheet-${todayIso()}`,
+    sheetTitle: "Balance Sheet",
+    title: `Balance Sheet — ${acctRangeLabel()}`,
+    meta: "Disusun dari baris jurnal perusahaan",
+    headers: ["Akun", "Jumlah"],
+    rows: bodyRows,
+    summary: [
+      ["Total aset", bs.assets],
+      ["Total liabilitas", bs.liabilities],
+      ["Total ekuitas", bs.totalEquity],
+      ["Total liabilitas dan ekuitas", bs.totalLiabEquity],
+    ],
+    moneyCols: [1],
+  });
+}
+
+async function exportFinancialPosition() {
+  const months = acctLastMonths(12).map((month) => ({ ...month, bs: acctBalanceSheet("", month.end) }));
+  const defs = [
+    ["Aset lancar", (bs) => bs.assetsCurrentTotal],
+    ["Aset tetap", (bs) => bs.assetsFixedTotal],
+    ["Total aset", (bs) => bs.assets],
+    ["Liabilitas jangka pendek", (bs) => bs.liabCurrentTotal],
+    ["Liabilitas jangka panjang", (bs) => bs.liabLongTotal],
+    ["Total liabilitas", (bs) => bs.liabilities],
+    ["Total ekuitas", (bs) => bs.totalEquity],
+    ["Total liabilitas dan ekuitas", (bs) => bs.totalLiabEquity],
+  ];
+  await exportReport({
+    filename: `Posisi-Keuangan-12-Bulan-${todayIso()}`,
+    sheetTitle: "Posisi Keuangan 12 Bulan",
+    title: "Posisi Keuangan 12 Bulan",
+    meta: "Saldo akhir setiap bulan",
+    headers: ["Keterangan", ...months.map((m) => m.label)],
+    rows: defs.map(([label, fn]) => [label, ...months.map((m) => fn(m.bs))]),
+    moneyCols: months.map((_, index) => index + 1),
+  });
+}
+
 /* -------------------------------------------------------------------- toast */
 
 let toastTimer = null;
@@ -4288,6 +4974,25 @@ async function handleAction(action, element) {
       Object.assign(ui.assets, { category: "", status: "", search: "", selected: null });
       return render();
 
+    case "acct-reset":
+      Object.assign(ui.acct, { from: "", to: "", search: "", account: "", group: "" });
+      return render();
+
+    case "export-coa":
+      return exportCoa();
+    case "export-jurnal-efektif":
+      return exportJurnalEfektif();
+    case "export-general-ledger":
+      return exportGeneralLedger();
+    case "export-trial-balance":
+      return exportTrialBalance();
+    case "export-income-statement":
+      return exportIncomeStatement();
+    case "export-balance-sheet":
+      return exportBalanceSheet();
+    case "export-financial-position":
+      return exportFinancialPosition();
+
     default:
       return undefined;
   }
@@ -4304,7 +5009,7 @@ document.addEventListener("click", (event) => {
   const element = event.target.closest("[data-action]");
   if (!element) return;
   const action = element.dataset.action;
-  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind-check", "cashflow-cash-code-check", "cashflow-project", "cashflow-party", "cashflow-period", "cashflow-date-from", "cashflow-date-to"].includes(action)) {
+  if (["period", "select-project", "ledger-project", "ledger-category", "ledger-kind", "ledger-period", "ledger-date-from", "ledger-date-to", "cashflow-kind-check", "cashflow-cash-code-check", "cashflow-project", "cashflow-party", "cashflow-period", "cashflow-date-from", "cashflow-date-to", "acct-from", "acct-to", "acct-group", "acct-account"].includes(action)) {
     return; // ditangani pada event change
   }
   event.preventDefault();
@@ -4316,6 +5021,24 @@ document.addEventListener("change", (event) => {
   const element = event.target.closest("[data-action]");
   if (!element) return;
   const action = element.dataset.action;
+
+  if (action === "acct-from" || action === "acct-to") {
+    ui.acct[action === "acct-from" ? "from" : "to"] = element.value;
+    if (ui.acct.from && ui.acct.to && ui.acct.from > ui.acct.to) {
+      const [from, to] = ui.acct.from < ui.acct.to ? [ui.acct.from, ui.acct.to] : [ui.acct.to, ui.acct.from];
+      ui.acct.from = from;
+      ui.acct.to = to;
+    }
+    return render();
+  }
+  if (action === "acct-group") {
+    ui.acct.group = element.value;
+    return render();
+  }
+  if (action === "acct-account") {
+    ui.acct.account = element.value;
+    return render();
+  }
 
   if (action === "period") {
     ui.period = element.value;
@@ -4460,6 +5183,14 @@ document.addEventListener("change", (event) => {
 
 document.addEventListener("input", (event) => {
   const element = event.target;
+  if (element.matches("[data-acct-search]")) {
+    ui.acct.search = element.value;
+    const caret = element.selectionStart;
+    render();
+    const next = document.getElementById("acct-search");
+    if (next) { next.focus(); try { next.setSelectionRange(caret, caret); } catch { /* biarkan */ } }
+    return;
+  }
   if (element.matches("[data-money]")) {
     const digits = element.value.replace(/\D/g, "");
     element.value = digits ? num(Number(digits)) : "";
@@ -4504,6 +5235,13 @@ const VIEW_MODULE = {
   "cash-code": "master",
   parties: "master",
   users: "setting",
+  coa: "acct",
+  "jurnal-efektif": "acct",
+  "general-ledger": "acct",
+  "trial-balance": "acct",
+  "income-statement": "acct",
+  "balance-sheet": "acct",
+  "financial-position": "acct",
 };
 
 function navModuleState() {
