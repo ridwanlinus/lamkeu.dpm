@@ -2136,9 +2136,19 @@ function journalAccountName(code) {
   return account ? account.name : "";
 }
 
+/** Nomor urut di ujung nomor bukti, mis. JV-093 → 93; tanpa angka → -1. */
+function journalRefSeq(ref) {
+  const match = /(\d+)\s*$/.exec(String(ref || ""));
+  return match ? Number(match[1]) : -1;
+}
+
 function journalsSorted() {
   return [...(db.journals || [])].sort(
-    (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (b.id || 0) - (a.id || 0),
+    (a, b) =>
+      String(b.date || "").localeCompare(String(a.date || "")) ||
+      journalRefSeq(b.ref) - journalRefSeq(a.ref) ||
+      String(b.ref || "").localeCompare(String(a.ref || "")) ||
+      (b.id || 0) - (a.id || 0),
   );
 }
 
