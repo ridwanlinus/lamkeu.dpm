@@ -6,7 +6,7 @@ const MONTHS_ID = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep"
 const MONTHS_FULL_ID = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const RP = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 0 });
 /* Palet grafik gaya Finara: merah utama, ungu, hijau, biru fokus. */
-const PALETTE = ["#e60023", "#7e238b", "#103c25", "#6845ab", "#435ee5", "#c8c8c1"];
+const PALETTE = ["#0490ec", "#7e238b", "#103c25", "#6845ab", "#435ee5", "#c8c8c1"];
 const GROUP_ORDER = { Operasional: 0, Investasi: 1, Pendanaan: 2 };
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -5309,6 +5309,27 @@ function initMobileNav() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") setOpen(false);
   });
+
+  /* Rail di tepi kiri (desktop): sidebar melayang tersembunyi seperti taskbar
+     auto-hide. Klik rail membuka/menutup pin menu; kursor di tepi juga
+     memunculkannya lewat CSS. */
+  const shell = document.querySelector(".shell");
+  const rail = document.getElementById("sidebar-rail");
+  if (shell && rail) {
+    const setPinned = (open) => {
+      shell.classList.toggle("sidebar-open", open);
+      rail.setAttribute("aria-expanded", String(open));
+    };
+    rail.addEventListener("click", () => setPinned(!shell.classList.contains("sidebar-open")));
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") setPinned(false);
+    });
+    document.addEventListener("click", (event) => {
+      if (!shell.classList.contains("sidebar-open")) return;
+      if (event.target.closest(".sidebar") || event.target.closest("#sidebar-rail")) return;
+      setPinned(false);
+    });
+  }
 }
 
 /* ------------------------------------------------------------------ router */
