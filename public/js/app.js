@@ -6550,6 +6550,22 @@ function setModuleNav(name, open, persist = true) {
   const toggle = module.querySelector("[data-nav-toggle]");
   const group = module.querySelector(".nav-group");
   if (!toggle || !group) return;
+  if (open) {
+    document.querySelectorAll(".nav-module").forEach((other) => {
+      if (other === module) return;
+      const oToggle = other.querySelector("[data-nav-toggle]");
+      const oGroup = other.querySelector(".nav-group");
+      if (oToggle && oGroup) {
+        oToggle.setAttribute("aria-expanded", "false");
+        oGroup.hidden = true;
+      }
+      if (persist) {
+        const saved = navModuleState();
+        saved[other.dataset.module] = false;
+        try { localStorage.setItem(NAV_MODULE_KEY, JSON.stringify(saved)); } catch {}
+      }
+    });
+  }
   toggle.setAttribute("aria-expanded", String(open));
   group.hidden = !open;
   if (persist) {
