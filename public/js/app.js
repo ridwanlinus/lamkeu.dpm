@@ -3832,6 +3832,7 @@ const VIEWS = {
   employees: employeesView,
   payrolls: payrollView,
   hrdebts: hrDebtsView,
+  attendances: attendancesView,
 };
 
 /* -------------------------------------------------------------------- modal */
@@ -4023,6 +4024,7 @@ function openProjectModal(projectId = null) {
         ${field("Tanggal mulai", `<input type="date" name="start_date" id="f-start" value="${project?.start_date ?? todayIso()}">`)}
         ${field("Tanggal selesai", `<input type="date" name="end_date" id="f-end" value="${project?.end_date ?? todayIso()}">`)}
       </div>
+      ${field("Upah harian (skema gaji)", `<input type="text" name="daily_wage" id="f-daily_wage" data-money inputmode="numeric" value="${project?.daily_wage ? num(project.daily_wage) : ""}" placeholder="0">`)}
       ${field("Catatan", textInput("note", project?.note ?? "", "Opsional"))}
     </div>`;
 
@@ -4044,6 +4046,7 @@ function openProjectModal(projectId = null) {
         end_date: data.get("end_date") || null,
         status: data.get("status"),
         note: data.get("note"),
+        daily_wage: money(data.get("daily_wage")),
       };
       if (!String(payload.code || "").trim() || !String(payload.name || "").trim()) {
         throw new Error("Kode dan nama proyek wajib diisi.");
@@ -4650,9 +4653,9 @@ function openPayrollModal() {
                   (emp) => `<tr data-employee="${emp.id}">
                 <td class="strong">${esc(emp.name)}</td>
                 <td class="num">${rp(emp.daily_wage || 0)}</td>
-                <td class="num"><input type="number" class="payroll-days" min="0" step="0.5" value="0" style="width:72px" aria-label="Hari kerja ${esc(emp.name)}"></td>
-                <td class="num"><input type="text" class="payroll-allowance" data-money inputmode="numeric" value="" placeholder="0" style="width:110px" aria-label="Tunjangan ${esc(emp.name)}"></td>
-                <td class="num"><input type="text" class="payroll-deduction" data-money inputmode="numeric" value="" placeholder="0" style="width:110px" aria-label="Potongan ${esc(emp.name)}"></td>
+                <td class="num"><input type="number" name="days-${emp.id}" class="payroll-days" min="0" step="0.5" value="0" style="width:72px" aria-label="Hari kerja ${esc(emp.name)}"></td>
+                <td class="num"><input type="text" name="allowance-${emp.id}" class="payroll-allowance" data-money inputmode="numeric" value="" placeholder="0" style="width:110px" aria-label="Tunjangan ${esc(emp.name)}"></td>
+                <td class="num"><input type="text" name="deduction-${emp.id}" class="payroll-deduction" data-money inputmode="numeric" value="" placeholder="0" style="width:110px" aria-label="Potongan ${esc(emp.name)}"></td>
                 <td class="num payroll-net strong">—</td>
               </tr>`,
                 )
@@ -4724,6 +4727,29 @@ function openPayrollModal() {
       ? `${count} karyawan · Upah kotor ${rp(gross)} · Potongan ${rp(deduction)} · Dibayar ${rp(net)}`
       : "Isi jumlah hari kerja (dan tunjangan/potongan bila ada).";
   };
+  const applyAttendance = () => {
+    const pf = form.querySelector('input[name="period_from"]')?.value || "";
+    const pt = form.querySelector('input[name="period_to"]')?.value || "";
+    if (!pf || !pt) return;
+    const totals = new Map();
+    for (const a of db.attendances || []) {
+      const ws = a.week_start || "";
+      const we = a.week_end || ws;
+      if (ws < pf || we > pt) continue;
+      totals.set(a.employee_id, (totals.get(a.employee_id) || 0) + (Number(a.days_worked) || 0));
+    }
+    if (!totals.size) return;
+    for (const emp of employees) {
+      const row = form.querySelector(`tr[data-employee="${emp.id}"]`);
+      if (!row) continue;
+      const input = row.querySelector(".payroll-days");
+      const value = totals.get(emp.id);
+      if (value !== undefined) input.value = value;
+    }
+    updateTotals();
+  };
+  form.querySelector('input[name="period_from"]')?.addEventListener("change", applyAttendance);
+  form.querySelector('input[name="period_to"]')?.addEventListener("change", applyAttendance);
   form.querySelectorAll(".payroll-days, .payroll-allowance, .payroll-deduction").forEach((input) =>
     input.addEventListener("input", updateTotals),
   );
@@ -4927,7 +4953,98 @@ function openKasbonDetail(name) {
 }
 
 
-/* --------------------------------------------------------------- ekspor xlsx */
+/* ---------------------------------------------------------------- presensi mingguan */
+
+function attendancesSorted() {
+  return [...(db.attendances || [])].sort(
+    (a, b) => String(b.week_start || "").localeCompare(String(a.week_start || "")) || (b.id || 0) - (a.id || 0),
+  );
+}
+
+function attendancesView() {
+  const rows = attendancesSorted();
+  const employees = db.employees || [];
+  const projects = db.projects || [];
+  return `
+  <header class="page-head">
+    <h1>Presensi Mingguan</h1>
+    <p>Catat kehadiran karyawan per minggu; dipakai untuk mengisi hari kerja pada payroll.</p>
+    <div class="head-actions">
+      <button class="btn primary" data-action="new-attendance">+ Tambah presensi</button>
+    </div>
+  </header>
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Karyawan</th><th>Proyek</th><th>Minggu</th><th class="num">Hari</th><th class="num">Lembur (jam)</th><th>Catatan</th><th class="num">Aksi</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows
+                .map(
+                  (row) => `<tr>
+                <td class="strong">${esc(row.employee_name || "—")}</td>
+                <td>${esc(row.project_code || "—")}</td>
+                <td>${esc(fmtDate(row.week_start))}${row.week_end ? ` – ${esc(fmtDate(row.week_end))}` : ""}</td>
+                <td class="num">${num(row.days_worked)}</td>
+                <td class="num">${num(row.overtime_hours)}</td>
+                <td>${esc(row.note || "—")}</td>
+                <td class="num">
+                  <button type="button" class="btn small" data-action="edit-attendance" data-id="${row.id}">Ubah</button>
+                  <button type="button" class="btn small danger" data-action="delete-attendance" data-id="${row.id}">Hapus</button>
+                </td>
+              </tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="7"><p class="empty">Belum ada presensi. Klik + Tambah presensi.</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+function openAttendanceModal(attendanceId = null) {
+  const row = attendanceId ? (db.attendances || []).find((item) => item.id === Number(attendanceId)) : null;
+  const employees = (db.employees || []).filter((e) => e.status !== "Nonaktif");
+  const projects = db.projects || [];
+  const body = `
+    <div class="form-grid">
+      <div class="field-row">
+        ${field("Karyawan", `<select name="employee_id" id="f-employee_id">${employees.map((e) => `<option value="${e.id}"${(row?.employee_id ?? employees[0]?.id) === e.id ? " selected" : ""}>${esc(e.name)}</option>`).join("")}</select>`)}
+        ${field("Proyek (opsional)", `<select name="project_id" id="f-project_id"><option value="">—</option>${projects.map((p) => `<option value="${p.id}"${row?.project_id === p.id ? " selected" : ""}>${esc(p.code)} — ${esc(p.name)}</option>`).join("")}</select>`)}
+      </div>
+      <div class="field-row">
+        ${field("Minggu dari", `<input type="date" name="week_start" id="f-week_start" value="${row?.week_start || todayIso()}">`)}
+        ${field("Minggu sampai", `<input type="date" name="week_end" id="f-week_end" value="${row?.week_end || ""}">`)}
+      </div>
+      <div class="field-row">
+        ${field("Hari kerja", `<input type="number" name="days_worked" id="f-days_worked" min="0" step="0.5" value="${row?.days_worked ?? 0}">`)}
+        ${field("Lembur (jam)", `<input type="number" name="overtime_hours" id="f-overtime_hours" min="0" step="0.5" value="${row?.overtime_hours ?? 0}">`)}
+      </div>
+      ${field("Catatan", textInput("note", row?.note || "", "Opsional"))}
+    </div>`;
+  showModal({
+    title: row ? "Ubah presensi" : "Tambah presensi",
+    subtitle: "Presensi mingguan per karyawan.",
+    body,
+    submit: row ? "Simpan" : "Tambah",
+    onSubmit: async (element) => {
+      const data = new FormData(element);
+      const payload = {
+        employee_id: Number(data.get("employee_id")),
+        project_id: data.get("project_id") || null,
+        week_start: data.get("week_start"),
+        week_end: data.get("week_end") || "",
+        days_worked: Number(data.get("days_worked") || 0),
+        overtime_hours: Number(data.get("overtime_hours") || 0),
+        note: data.get("note") || "",
+      };
+      if (row) await api(`/attendances/${row.id}`, { method: "PUT", body: payload });
+      else await api("/attendances", { method: "POST", body: payload });
+      await reload();
+      toast(row ? "Presensi diperbarui." : "Presensi ditambahkan.");
+    },
+  });
+}
 
 async function exportReport(payload) {
   const res = await fetch("/api/export", {
@@ -5828,6 +5945,29 @@ async function handleAction(action, element) {
         await api(`/employees/${id}`, { method: "DELETE" });
         await reload();
         toast("Karyawan dihapus.");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return undefined;
+    }
+
+    case "new-attendance":
+      return openAttendanceModal();
+
+    case "edit-attendance":
+      if (!id) return undefined;
+      return openAttendanceModal(id);
+
+    case "delete-attendance": {
+      if (!id) return undefined;
+      const att = (db.attendances || []).find((row) => row.id === id);
+      if (!att) return undefined;
+      const yes = await askConfirm({ title: "Hapus presensi", message: `Hapus presensi "${att.employee_name || ""}"?` });
+      if (!yes) return undefined;
+      try {
+        await api(`/attendances/${id}`, { method: "DELETE" });
+        await reload();
+        toast("Presensi dihapus.");
       } catch (err) {
         toast(err.message, "error");
       }

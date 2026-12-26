@@ -30,6 +30,7 @@ import {
   createCashCode,
   createCashflow,
   createCategory,
+  createAttendance,
   createEmployee,
   createJournal,
   createParty,
@@ -44,6 +45,7 @@ import {
   deleteCashCode,
   deleteCashflow,
   deleteCategory,
+  deleteAttendance,
   deleteEmployee,
   deleteJournal,
   deleteParty,
@@ -68,6 +70,7 @@ import {
   updateCashCode,
   updateCashflow,
   updateCategory,
+  updateAttendance,
   updateEmployee,
   updateJournal,
   updateParty,
@@ -379,6 +382,7 @@ async function handleApi(req, res, url) {
       resource === "journals" ||
       resource === "employees" ||
       resource === "payrolls" ||
+      resource === "attendances" ||
       resource === "kasbons" ||
       (resource === "projects" && method !== "GET") ||
       (resource === "transactions" && method === "DELETE");
@@ -502,6 +506,13 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, await payPayroll(actor, id, await readJson(req)));
     if (id && method === "DELETE") return sendJson(res, 200, await deletePayroll(actor, id));
     throw new HttpError(405, "Metode tidak didukung untuk payroll.");
+  }
+
+  if (resource === "attendances") {
+    if (!id && method === "POST") return sendJson(res, 201, await createAttendance(actor, await readJson(req)));
+    if (id && method === "PUT") return sendJson(res, 200, await updateAttendance(actor, id, await readJson(req)));
+    if (id && method === "DELETE") return sendJson(res, 200, await deleteAttendance(actor, id));
+    throw new HttpError(405, "Metode tidak didukung untuk presensi.");
   }
 
   if (resource === "kasbons") {
