@@ -5109,9 +5109,9 @@ function bindDailyAttendance() {
   table.addEventListener("input", updateTotals);
   table.addEventListener("change", updateTotals);
   updateTotals();
-  startInput?.addEventListener("change", () => { ui.daily.weekStart = saturdayOfWeek(startInput.value); render(); });
-  prev?.addEventListener("click", () => { ui.daily.weekStart = addDays(saturdayOfWeek(ui.daily.weekStart), -7); render(); });
-  next?.addEventListener("click", () => { ui.daily.weekStart = addDays(saturdayOfWeek(ui.daily.weekStart), 7); render(); });
+  startInput?.addEventListener("change", () => { ui.daily.weekStart = saturdayOfWeek(startInput.value); render(); bindDailyAttendance(); });
+  prev?.addEventListener("click", () => { ui.daily.weekStart = addDays(saturdayOfWeek(ui.daily.weekStart), -7); render(); bindDailyAttendance(); });
+  next?.addEventListener("click", () => { ui.daily.weekStart = addDays(saturdayOfWeek(ui.daily.weekStart), 7); render(); bindDailyAttendance(); });
   const collect = () => {
     const records = [];
     table.querySelectorAll("tbody tr[data-emp]").forEach((tr) => {
