@@ -4623,6 +4623,10 @@ function openPayrollModal() {
         ${field("Periode sampai", `<input type="date" name="period_to" id="f-period_to" value="">`)}
       </div>
       <div class="field-row">
+        ${field("No. referensi", textInput("ref", "", "Opsional — nomor bukti / transfer"))}
+        <div></div>
+      </div>
+      <div class="field-row">
         ${field("Pembayaran", `<select name="pay_mode" id="f-pay_mode"><option value="unpaid">Belum dibayar (Utang Upah 2110)</option><option value="paid">Langsung dibayar dari kas</option></select>`)}
         ${field("Kas (jika dibayar)", `<select name="cash_code" id="f-cash_code">${(db.cash_codes || []).map((code) => `<option value="${esc(code.code)}"${code.code === "DPM" ? " selected" : ""}>${esc(code.code)} — ${esc(code.name || "")}</option>`).join("")}</select>`)}
       </div>
@@ -4676,6 +4680,7 @@ function openPayrollModal() {
           period_from: current.get("period_from") || "",
           period_to: current.get("period_to") || "",
           description: current.get("description") || "",
+          ref: current.get("ref") || "",
           pay_now: current.get("pay_mode") === "paid",
           cash_code: current.get("cash_code") || "DPM",
           items,
@@ -4802,6 +4807,10 @@ function openPayPayrollModal(payrollId) {
         ${field("Tanggal pembayaran", `<input type="date" name="date" id="f-date" value="${todayIso()}">`)}
         ${field("Bayar dari kas", `<select name="cash_code" id="f-cash_code">${cashCodes.map((code) => `<option value="${esc(code.code)}"${code.code === "DPM" ? " selected" : ""}>${esc(code.code)} — ${esc(code.name || "")}</option>`).join("")}</select>`)}
       </div>
+      <div class="field-row">
+        ${field("No. referensi", textInput("ref", "", "Opsional — nomor bukti / transfer"))}
+        <div></div>
+      </div>
       <p class="modal-text">Payroll <strong>${esc(row.description || "")}</strong> sebesar <strong>${rp(row.total_net)}</strong> akan dibayar penuh dari kas terpilih.</p>
     </div>`;
   showModal({
@@ -4813,7 +4822,7 @@ function openPayPayrollModal(payrollId) {
       const data = new FormData(element);
       await api(`/payrolls/${row.id}/pay`, {
         method: "POST",
-        body: { date: data.get("date"), cash_code: data.get("cash_code") },
+        body: { date: data.get("date"), cash_code: data.get("cash_code"), ref: data.get("ref") || "" },
       });
       await reload();
       toast(`Payroll dibayar: ${rp(row.total_net)}.`);
@@ -4835,6 +4844,7 @@ function openPayKasbonModal() {
         ${field("Terima di kas", `<select name="cash_code" id="f-cash_code">${cashCodes.map((code) => `<option value="${esc(code.code)}"${code.code === "DPM" ? " selected" : ""}>${esc(code.code)} — ${esc(code.name || "")}</option>`).join("")}</select>`)}
       </div>
       ${field("Keterangan", textInput("description", "", "Opsional — mis. Pelunasan kasbon"))}
+      ${field("No. referensi", textInput("ref", "", "Opsional — nomor bukti / transfer"))}
     </div>`;
   showModal({
     title: "Catat pelunasan kasbon",
@@ -4851,6 +4861,7 @@ function openPayKasbonModal() {
           date: data.get("date"),
           cash_code: data.get("cash_code"),
           description: data.get("description"),
+          ref: data.get("ref") || "",
         },
       });
       await reload();
