@@ -5025,7 +5025,11 @@ function formatDayShort(dateStr) {
 }
 
 function dailyAttendanceView() {
-  if (!ui.daily.weekStart) ui.daily.weekStart = saturdayOfWeek(todayIso());
+  if (!ui.daily.weekStart) {
+    const weeks = [...new Set((db.daily_attendances || []).map((r) => saturdayOfWeek(r.date)))];
+    weeks.sort();
+    ui.daily.weekStart = weeks.length ? weeks[weeks.length - 1] : saturdayOfWeek(todayIso());
+  }
   const start = saturdayOfWeek(ui.daily.weekStart);
   ui.daily.weekStart = start;
   const end = addDays(start, 6);
