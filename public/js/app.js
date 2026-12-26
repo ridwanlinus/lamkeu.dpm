@@ -5073,7 +5073,7 @@ function dailyAttendanceView() {
                   <select class="daily-code" data-emp="${emp.id}" data-date="${d}" style="width:60px;font-size:12px">
                     ${options.map((o) => `<option value="${o}"${o === val ? " selected" : ""}>${codeLabel[o]}</option>`).join("")}
                   </select>
-                  <input type="number" class="daily-lembur" data-emp="${emp.id}" data-date="${d}" min="0" step="0.5" value="${lembur || ""}" placeholder="LB" title="Lembur (jam/kali)" style="width:44px;font-size:12px">
+                  <input type="number" class="daily-lembur" data-emp="${emp.id}" data-date="${d}" min="0" step="0.5" value="${lembur || ""}" title="Lembur (jam/kali)" style="width:40px;font-size:11px" placeholder="">
                 </td>`;
               }).join("")}
               <td class="num daily-hk">0</td>
