@@ -5049,26 +5049,26 @@ function dailyAttendanceView() {
   </header>
   <article class="card">
     <p class="modal-text">Periode: <strong>${esc(fmtDate(start))}</strong> s.d. <strong>${esc(fmtDate(end))}</strong></p>
-    <div class="table-wrap">
-      <table id="daily-att-table">
+    <div class="table-wrap" style="overflow-x:auto">
+      <table id="daily-att-table" style="font-size:12px;min-width:900px">
         <thead><tr>
-          <th>Karyawan</th>
-          ${days.map((d) => `<th>${esc(formatDayShort(d))}</th>`).join("")}
-          <th class="num">HK</th><th class="num">Standby</th><th class="num">Lembur</th>
+          <th style="position:sticky;left:0;background:var(--card)">Karyawan</th>
+          ${days.map((d) => `<th style="min-width:96px">${esc(formatDayShort(d))}</th>`).join("")}
+          <th class="num">HK</th><th class="num">SB</th><th class="num">LB</th>
         </tr></thead>
         <tbody>
           ${employees.length ? employees.map((emp) => `
             <tr data-emp="${emp.id}">
-              <td class="strong">${esc(emp.name)}</td>
+              <td class="strong" style="position:sticky;left:0;background:var(--card)">${esc(emp.name)}</td>
               ${days.map((d) => {
                 const rec = byKey.get(`${emp.id}|${d}`);
                 const val = rec?.code || "OFF";
                 const lembur = rec?.lembur || 0;
-                return `<td>
-                  <select class="daily-code" data-emp="${emp.id}" data-date="${d}" style="width:72px">
+                return `<td style="padding:4px">
+                  <select class="daily-code" data-emp="${emp.id}" data-date="${d}" style="width:60px;font-size:12px">
                     ${options.map((o) => `<option value="${o}"${o === val ? " selected" : ""}>${o}</option>`).join("")}
                   </select>
-                  <input type="number" class="daily-lembur" data-emp="${emp.id}" data-date="${d}" min="0" step="0.5" value="${lembur || ""}" placeholder="LB" title="Lembur (jam/kali)" style="width:56px">
+                  <input type="number" class="daily-lembur" data-emp="${emp.id}" data-date="${d}" min="0" step="0.5" value="${lembur || ""}" placeholder="LB" title="Lembur (jam/kali)" style="width:44px;font-size:12px">
                 </td>`;
               }).join("")}
               <td class="num daily-hk">0</td>
