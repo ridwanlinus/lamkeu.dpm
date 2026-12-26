@@ -4500,8 +4500,13 @@ function payrollView() {
   const rows = payrollsSorted();
   const employees = db.employees || [];
   const active = employees.filter((row) => row.status !== "Nonaktif").length;
-  const paid = rows.filter((row) => (row.status || "Dibayar") === "Dibayar").reduce((sum, row) => sum + (Number(row.total_net) || 0), 0);
-  const unpaidTotal = rows.filter((row) => (row.status || "Dibayar") !== "Dibayar").reduce((sum, row) => sum + (Number(row.total_net) || 0), 0);
+  const paid = rows.reduce((sum, row) => sum + (Number(row.paid_amount) || ((row.status || "Dibayar") === "Dibayar" ? Number(row.total_net) || 0 : 0)), 0);
+  const unpaidTotal = rows.reduce((sum, row) => {
+    if ((row.status || "Dibayar") === "Dibayar") return sum;
+    const total = Number(row.total_net) || 0;
+    const paidAmt = Number(row.paid_amount) || 0;
+    return sum + Math.max(0, total - paidAmt);
+  }, 0);
   const deducted = rows.reduce((sum, row) => sum + (Number(row.total_deduction) || 0), 0);
   return `
   <header class="page-head">
@@ -4586,8 +4591,12 @@ function openPayrollDetail(payrollId) {
       </div>
       <div class="journal-detail-meta">
         <div><span>Status pembayaran</span><strong>${esc(row.status || "Dibayar")}</strong></div>
-        ${row.payment_ref ? `<div><span>Jurnal pembayaran</span><strong>${esc(row.payment_ref)}</strong></div>` : ""}
+        <div><span>Total upah bersih</span><strong>${rp(row.total_net)}</strong></div>
+        <div><span>Sudah dibayar</span><strong>${rp(Number(row.paid_amount) || 0)}</strong></div>
+        <div><span>Sisa utang upah</span><strong>${rp(Math.max(0, (Number(row.total_net) || 0) - (Number(row.paid_amount) || 0)))}</strong></div>
+        ${row.payment_ref ? `<div><span>Jurnal pembayaran terakhir</span><strong>${esc(row.payment_ref)}</strong></div>` : ""}
       </div>
+      ${Array.isArray(row.payments) && row.payments.length ? `<div class="table-wrap"><table class="journal-detail-table"><thead><tr><th>Tanggal</th><th>Ref</th><th class="num">Jumlah</th></tr></thead><tbody>${row.payments.map((p) => `<tr><td>${esc(fmtDate(p.date))}</td><td>${p.journal_id ? `<button type="button" class="journal-ref-link" data-action="view-journal" data-id="${p.journal_id}" title="Lihat rincian jurnal">${esc(p.ref || "Jurnal")}</button>` : esc(p.ref || "—")}</td><td class="num">${rp(p.amount)}</td></tr>`).join("")}</tbody></table></div>` : ""}
       <div class="journal-detail-actions">
         ${row.journal_id ? `<button type="button" class="btn small" data-action="view-journal" data-id="${row.journal_id}">Lihat jurnal ${esc(row.journal_ref || "")}</button>` : ""}
         ${(row.status || "Dibayar") !== "Dibayar" ? `<button type="button" class="btn small primary" data-action="pay-payroll" data-id="${row.id}">Bayar payroll</button>` : ""}
@@ -4754,7 +4763,7 @@ function hrDebtsView() {
                   (row) => `<tr>
                 <td>${esc(fmtDate(row.date))}</td>
                 <td>${esc(row.description || "—")}</td>
-                <td class="num strong">${rp(row.total_net)}</td>
+                <td class="num strong">${rp(row.remaining || row.total_net)}</td>
                 <td>${row.journal_id ? `<button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}" title="Lihat rincian jurnal">${esc(row.journal_ref || "Jurnal")}</button>` : "—"}</td>
                 <td class="num">
                   <button type="button" class="btn small" data-action="view-payroll" data-id="${row.id}">Rincian</button>
@@ -4801,6 +4810,7 @@ function openPayPayrollModal(payrollId) {
   const row = (db.payrolls || []).find((item) => item.id === Number(payrollId));
   if (!row) return toast("Payroll tidak ditemukan.", "error");
   const cashCodes = db.cash_codes || [];
+    const remaining = Math.max(0, (Number(row.total_net) || 0) - (Number(row.paid_amount) || 0));
   const body = `
     <div class="form-grid">
       <div class="field-row">
@@ -4808,10 +4818,14 @@ function openPayPayrollModal(payrollId) {
         ${field("Bayar dari kas", `<select name="cash_code" id="f-cash_code">${cashCodes.map((code) => `<option value="${esc(code.code)}"${code.code === "DPM" ? " selected" : ""}>${esc(code.code)} — ${esc(code.name || "")}</option>`).join("")}</select>`)}
       </div>
       <div class="field-row">
+        ${field("Jumlah dibayar", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="${remaining}" placeholder="0">`)}
+        ${field("Sisa utang upah", `<input type="text" value="${rp(remaining)}" disabled>`)}
+      </div>
+      <div class="field-row">
         ${field("No. referensi", textInput("ref", "", "Opsional — nomor bukti / transfer"))}
         <div></div>
       </div>
-      <p class="modal-text">Payroll <strong>${esc(row.description || "")}</strong> sebesar <strong>${rp(row.total_net)}</strong> akan dibayar penuh dari kas terpilih.</p>
+      <p class="modal-text">Payroll <strong>${esc(row.description || "")}</strong>: total ${rp(row.total_net)}, sudah dibayar ${rp(Number(row.paid_amount) || 0)}, sisa ${rp(remaining)}.</p>
     </div>`;
   showModal({
     title: "Bayar payroll",
@@ -4822,10 +4836,15 @@ function openPayPayrollModal(payrollId) {
       const data = new FormData(element);
       await api(`/payrolls/${row.id}/pay`, {
         method: "POST",
-        body: { date: data.get("date"), cash_code: data.get("cash_code"), ref: data.get("ref") || "" },
+        body: {
+          date: data.get("date"),
+          cash_code: data.get("cash_code"),
+          ref: data.get("ref") || "",
+          amount: money(data.get("amount")),
+        },
       });
       await reload();
-      toast(`Payroll dibayar: ${rp(row.total_net)}.`);
+      toast(`Pembayaran payroll dicatat: ${rp(money(data.get("amount")))}.`);
     },
   });
 }
