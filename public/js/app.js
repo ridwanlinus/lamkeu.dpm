@@ -3828,7 +3828,7 @@ function homeView() {
       <p>Pilih modul yang ingin dibuka.</p>
     </div>
   </header>
-  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:420px">
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:420px;margin:0 auto">
     ${modules.map((m) => `
       <a href="#/${m.route}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:24px 12px;border:1px solid var(--line,#e5e7eb);border-radius:12px;text-decoration:none;color:inherit;background:var(--card,#fff)">
         <span style="font-size:34px;line-height:1">${m.icon}</span>
