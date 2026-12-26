@@ -112,6 +112,7 @@ const ui = {
   cashCodeView: { id: null, kind: "", period: "all", dateFrom: "", dateTo: "", search: "", selected: null },
   /* Laporan akuntansi: filter bersama untuk COA, jurnal efektif, GL, dan laporan. */
   acct: { from: "", to: "", search: "", account: "", group: "" },
+  daily: { weekStart: "" },
 };
 
 async function api(path, { method = "GET", body } = {}) {
@@ -140,6 +141,7 @@ async function api(path, { method = "GET", body } = {}) {
 async function reload() {
   db = await api("/data");
   render();
+  if (ui.view === "dailyattendance") bindDailyAttendance();
 }
 
 /* ---------------------------------------------------------------- perhitungan */
@@ -3833,6 +3835,7 @@ const VIEWS = {
   payrolls: payrollView,
   hrdebts: hrDebtsView,
   attendances: attendancesView,
+  dailyattendance: dailyAttendanceView,
 };
 
 /* -------------------------------------------------------------------- modal */
@@ -4995,6 +4998,147 @@ function attendancesSorted() {
   return [...(db.attendances || [])].sort(
     (a, b) => String(b.week_start || "").localeCompare(String(a.week_start || "")) || (b.id || 0) - (a.id || 0),
   );
+}
+
+function toIsoDateLocal(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+function saturdayOfWeek(dateStr) {
+  const d = new Date((dateStr || todayIso()) + "T00:00:00");
+  const day = d.getDay(); // 0 Sun ... 6 Sat
+  const diff = (day - 6 + 7) % 7; // days since Saturday
+  d.setDate(d.getDate() - diff);
+  return toIsoDateLocal(d);
+}
+function addDays(dateStr, n) {
+  const d = new Date(dateStr + "T00:00:00");
+  d.setDate(d.getDate() + n);
+  return toIsoDateLocal(d);
+}
+function formatDayShort(dateStr) {
+  const d = new Date(dateStr + "T00:00:00");
+  const names = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+  return `${names[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1}`;
+}
+
+function dailyAttendanceView() {
+  if (!ui.daily.weekStart) ui.daily.weekStart = saturdayOfWeek(todayIso());
+  const start = saturdayOfWeek(ui.daily.weekStart);
+  ui.daily.weekStart = start;
+  const end = addDays(start, 6);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const employees = (db.employees || []).filter((e) => e.status !== "Nonaktif").sort((a, b) => String(a.name).localeCompare(String(b.name), "id"));
+  const byKey = new Map((db.daily_attendances || []).map((r) => [`${r.employee_id}|${r.date}`, r]));
+  const options = ["OFF", "1", "0.5", "S", "I", "A"];
+  return `
+  <header class="page-head">
+    <div>
+      <h1>Absensi Harian</h1>
+      <p>Periode Sabtu–Jumat. Isi kehadiran per hari lalu klik Rekap ke Mingguan.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn" id="daily-prev">← Pekan lalu</button>
+      <input type="date" id="daily-week-start" value="${esc(start)}" title="Mulai pekan (Sabtu)">
+      <button type="button" class="btn" id="daily-next">Pekan depan →</button>
+      <button type="button" class="btn" id="daily-save">Simpan</button>
+      <button type="button" class="btn primary" id="daily-aggregate">Rekap ke Mingguan</button>
+    </div>
+  </header>
+  <article class="card">
+    <p class="modal-text">Periode: <strong>${esc(fmtDate(start))}</strong> s.d. <strong>${esc(fmtDate(end))}</strong></p>
+    <div class="table-wrap">
+      <table id="daily-att-table">
+        <thead><tr>
+          <th>Karyawan</th>
+          ${days.map((d) => `<th>${esc(formatDayShort(d))}</th>`).join("")}
+          <th class="num">HK</th><th class="num">Standby</th><th class="num">Lembur</th>
+        </tr></thead>
+        <tbody>
+          ${employees.length ? employees.map((emp) => `
+            <tr data-emp="${emp.id}">
+              <td class="strong">${esc(emp.name)}</td>
+              ${days.map((d) => {
+                const rec = byKey.get(`${emp.id}|${d}`);
+                const val = rec?.code || "OFF";
+                const lembur = rec?.lembur || 0;
+                return `<td>
+                  <select class="daily-code" data-emp="${emp.id}" data-date="${d}" style="width:72px">
+                    ${options.map((o) => `<option value="${o}"${o === val ? " selected" : ""}>${o}</option>`).join("")}
+                  </select>
+                  <input type="number" class="daily-lembur" data-emp="${emp.id}" data-date="${d}" min="0" step="0.5" value="${lembur || ""}" placeholder="LB" title="Lembur (jam/kali)" style="width:56px">
+                </td>`;
+              }).join("")}
+              <td class="num daily-hk">0</td>
+              <td class="num daily-sb">0</td>
+              <td class="num daily-lb">0</td>
+            </tr>`).join("") : `<tr><td colspan="11"><p class="empty">Belum ada karyawan aktif.</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+function bindDailyAttendance() {
+  const startInput = document.getElementById("daily-week-start");
+  const prev = document.getElementById("daily-prev");
+  const next = document.getElementById("daily-next");
+  const saveBtn = document.getElementById("daily-save");
+  const aggBtn = document.getElementById("daily-aggregate");
+  const table = document.getElementById("daily-att-table");
+  if (!table) return;
+  const updateTotals = () => {
+    table.querySelectorAll("tbody tr[data-emp]").forEach((tr) => {
+      let hk = 0, sb = 0, lb = 0;
+      tr.querySelectorAll(".daily-code").forEach((sel) => {
+        if (sel.value === "1") hk += 1;
+        else if (sel.value === "0.5") sb += 1;
+      });
+      tr.querySelectorAll(".daily-lembur").forEach((inp) => { lb += Number(inp.value || 0); });
+      tr.querySelector(".daily-hk").textContent = hk;
+      tr.querySelector(".daily-sb").textContent = sb;
+      tr.querySelector(".daily-lb").textContent = lb || "0";
+    });
+  };
+  table.addEventListener("input", updateTotals);
+  table.addEventListener("change", updateTotals);
+  updateTotals();
+  startInput?.addEventListener("change", () => { ui.daily.weekStart = saturdayOfWeek(startInput.value); render(); });
+  prev?.addEventListener("click", () => { ui.daily.weekStart = addDays(saturdayOfWeek(ui.daily.weekStart), -7); render(); });
+  next?.addEventListener("click", () => { ui.daily.weekStart = addDays(saturdayOfWeek(ui.daily.weekStart), 7); render(); });
+  const collect = () => {
+    const records = [];
+    table.querySelectorAll("tbody tr[data-emp]").forEach((tr) => {
+      const empId = Number(tr.dataset.emp);
+      tr.querySelectorAll(".daily-code").forEach((sel) => {
+        const date = sel.dataset.date;
+        const lemburInput = tr.querySelector(`.daily-lembur[data-date="${date}"]`);
+        records.push({ employee_id: empId, date, code: sel.value, lembur: Number(lemburInput?.value || 0) });
+      });
+    });
+    return records;
+  };
+  saveBtn?.addEventListener("click", async () => {
+    saveBtn.disabled = true;
+    try {
+      await api("/daily-attendances", { method: "POST", body: { records: collect() } });
+      await reload();
+      toast("Absensi harian disimpan.");
+    } catch (err) { toast(err.message, "error"); }
+    finally { saveBtn.disabled = false; }
+  });
+  aggBtn?.addEventListener("click", async () => {
+    aggBtn.disabled = true;
+    try {
+      await api("/daily-attendances", { method: "POST", body: { records: collect() } });
+      await api("/daily-attendances", { method: "POST", body: { aggregate: true, week_start: ui.daily.weekStart, week_end: addDays(ui.daily.weekStart, 6) } });
+      await reload();
+      toast("Absensi direkap ke Presensi Mingguan.");
+    } catch (err) { toast(err.message, "error"); }
+    finally { aggBtn.disabled = false; }
+  });
 }
 
 function attendancesView() {
@@ -6540,6 +6684,7 @@ function routeFromHash(autoOpenGroups = false) {
       .catch((err) => toast(err.message, "error"));
   }
   render();
+  if (ui.view === "dailyattendance") bindDailyAttendance();
 }
 
 async function boot() {
