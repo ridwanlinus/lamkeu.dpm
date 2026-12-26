@@ -4747,15 +4747,15 @@ function hrDebtsView() {
     </div>
   </header>
   <section class="kpis">
-    ${kpi("Utang upah", rp(d.utang_upah_total || 0), `${unpaid.length} payroll belum dibayar`)}
+    ${kpi("Utang upah", rp(d.utang_upah_total || 0), `${unpaid.filter((r) => r.remaining > 0).length} payroll belum lunas`)}
     ${kpi("Piutang kasbon", rp(d.kasbon_total || 0), `${kasbonOwed.length} karyawan menunggak`)}
     ${kpi("Total kasbon tercatat", rp(kasbon.reduce((s, r) => s + (Number(r.debit) || 0), 0)), "Debit akun 1206")}
   </section>
   <article class="card">
-    <h3>Utang upah (payroll belum dibayar)</h3>
+    <h3>Utang upah (payroll)</h3>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Dibayar (net)</th><th>Jurnal</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Status</th><th class="num">Upah tertagih</th><th class="num">Sudah dibayar</th><th class="num">Sisa utang upah</th><th>Jurnal</th><th class="num">Aksi</th></tr></thead>
         <tbody>
           ${unpaid.length
             ? unpaid
@@ -4763,16 +4763,19 @@ function hrDebtsView() {
                   (row) => `<tr>
                 <td>${esc(fmtDate(row.date))}</td>
                 <td>${esc(row.description || "—")}</td>
-                <td class="num strong">${rp(row.remaining || row.total_net)}</td>
+                <td><span class="chip ${row.status === "Lunas" ? "green" : row.status === "Dibayar Sebagian" ? "amber" : "red"}">${esc(row.status)}</span></td>
+                <td class="num">${rp(row.total_net)}</td>
+                <td class="num">${rp(row.paid_amount)}</td>
+                <td class="num strong">${row.remaining > 0 ? rp(row.remaining) : "Lunas"}</td>
                 <td>${row.journal_id ? `<button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}" title="Lihat rincian jurnal">${esc(row.journal_ref || "Jurnal")}</button>` : "—"}</td>
                 <td class="num">
                   <button type="button" class="btn small" data-action="view-payroll" data-id="${row.id}">Rincian</button>
-                  <button type="button" class="btn small primary" data-action="pay-payroll" data-id="${row.id}">Bayar</button>
+                  ${row.remaining > 0 ? `<button type="button" class="btn small primary" data-action="pay-payroll" data-id="${row.id}">Bayar</button>` : ""}
                 </td>
               </tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="5"><p class="empty">Tidak ada utang upah. Semua payroll sudah dibayar.</p></td></tr>`}
+            : `<tr><td colspan="8"><p class="empty">Belum ada payroll.</p></td></tr>`}
         </tbody>
       </table>
     </div>
