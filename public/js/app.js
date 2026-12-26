@@ -4460,7 +4460,15 @@ function openEmployeeModal(employeeId = null) {
       </div>
       <div class="field-row">
         ${field("Upah harian", `<input type="text" name="daily_wage" id="f-daily_wage" data-money inputmode="numeric" value="${row ? num(row.daily_wage) : ""}" placeholder="0">`)}
+        ${field("Nilai standby (per kali)", `<input type="text" name="standby_value" id="f-standby_value" data-money inputmode="numeric" value="${row ? num(row.standby_value) : ""}" placeholder="0">`)}
+      </div>
+      <div class="field-row">
+        ${field("Tarif lembur", `<input type="text" name="overtime_rate" id="f-overtime_rate" data-money inputmode="numeric" value="${row ? num(row.overtime_rate) : ""}" placeholder="0">`)}
+        ${field("Satuan lembur", `<select name="overtime_unit" id="f-overtime_unit">${["jam","kali"].map((u)=>`<option value="${u}"${(row?.overtime_unit||"jam")===u?" selected":""}>${u}</option>`).join("")}</select>`)}
+      </div>
+      <div class="field-row">
         ${field("Status", `<select name="status" id="f-status">${["Aktif", "Nonaktif"].map((name) => `<option value="${name}"${(row?.status ?? "Aktif") === name ? " selected" : ""}>${name}</option>`).join("")}</select>`)}
+        <div></div>
       </div>
       <div class="field-row">
         ${field("Tanggal masuk", `<input type="date" name="join_date" id="f-join_date" value="${row?.join_date ?? ""}">`)}
@@ -4479,6 +4487,9 @@ function openEmployeeModal(employeeId = null) {
         name: data.get("name"),
         position: data.get("position"),
         daily_wage: money(data.get("daily_wage")),
+        standby_value: money(data.get("standby_value")),
+        overtime_rate: money(data.get("overtime_rate")),
+        overtime_unit: data.get("overtime_unit") || "jam",
         status: data.get("status"),
         join_date: data.get("join_date"),
         phone: data.get("phone"),
@@ -4573,14 +4584,15 @@ function openPayrollDetail(payrollId) {
       </div>
       <div class="table-wrap">
         <table class="journal-detail-table">
-          <thead><tr><th>Karyawan</th><th class="num">Hari</th><th class="num">Upah/hari</th><th class="num">Tunjangan</th><th class="num">Kotor</th><th class="num">Potongan</th><th class="num">Dibayar</th></tr></thead>
+          <thead><tr><th>Karyawan</th><th class="num">HK</th><th class="num">Standby</th><th class="num">Lembur</th><th class="num">Tunjangan</th><th class="num">Kotor</th><th class="num">Potongan</th><th class="num">Dibayar</th></tr></thead>
           <tbody>
             ${items
               .map(
                 (item) => `<tr>
               <td class="strong">${esc(item.name)}${item.position ? `<br><small style="color:var(--muted)">${esc(item.position)}</small>` : ""}</td>
-              <td class="num">${num(item.days)}</td>
-              <td class="num">${rp(item.daily_wage)}</td>
+              <td class="num">${num(item.hk_days ?? item.days)}</td>
+              <td class="num">${num(item.standby_count)}</td>
+              <td class="num">${num(item.overtime_amount)}</td>
               <td class="num">${item.allowance ? rp(item.allowance) : "—"}</td>
               <td class="num">${rp(item.gross)}</td>
               <td class="num">${item.deduction ? rp(item.deduction) : "—"}</td>
@@ -4646,16 +4658,17 @@ function openPayrollModal() {
         <label>Komponen upah (hari kerja × upah harian + tunjangan − potongan kasbon)</label>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Karyawan</th><th class="num">Upah/hari</th><th class="num">Hari</th><th class="num">Tunjangan</th><th class="num">Potongan</th><th class="num">Dibayar</th></tr></thead>
+            <thead><tr><th>Karyawan</th><th class="num">HK</th><th class="num">Standby</th><th class="num">Lembur</th><th class="num">Tunjangan</th><th class="num">Potongan</th><th class="num">Dibayar</th></tr></thead>
             <tbody>
               ${employees
                 .map(
                   (emp) => `<tr data-employee="${emp.id}">
-                <td class="strong">${esc(emp.name)}</td>
-                <td class="num">${rp(emp.daily_wage || 0)}</td>
-                <td class="num"><input type="number" name="days-${emp.id}" class="payroll-days" min="0" step="0.5" value="0" style="width:72px" aria-label="Hari kerja ${esc(emp.name)}"></td>
-                <td class="num"><input type="text" name="allowance-${emp.id}" class="payroll-allowance" data-money inputmode="numeric" value="" placeholder="0" style="width:110px" aria-label="Tunjangan ${esc(emp.name)}"></td>
-                <td class="num"><input type="text" name="deduction-${emp.id}" class="payroll-deduction" data-money inputmode="numeric" value="" placeholder="0" style="width:110px" aria-label="Potongan ${esc(emp.name)}"></td>
+                <td class="strong">${esc(emp.name)}<br><small style="color:var(--muted)">HK ${rp(emp.daily_wage || 0)} · SB ${rp(emp.standby_value || 0)} · LB ${rp(emp.overtime_rate || 0)}</small></td>
+                <td class="num"><input type="number" name="hk-${emp.id}" class="payroll-hk" min="0" step="0.5" value="0" style="width:64px" aria-label="HK ${esc(emp.name)}"></td>
+                <td class="num"><input type="number" name="standby-${emp.id}" class="payroll-standby" min="0" step="1" value="0" style="width:64px" aria-label="Standby ${esc(emp.name)}"></td>
+                <td class="num"><input type="number" name="overtime-${emp.id}" class="payroll-overtime" min="0" step="0.5" value="0" style="width:64px" aria-label="Lembur ${esc(emp.name)}"></td>
+                <td class="num"><input type="text" name="allowance-${emp.id}" class="payroll-allowance" data-money inputmode="numeric" value="" placeholder="0" style="width:90px" aria-label="Tunjangan ${esc(emp.name)}"></td>
+                <td class="num"><input type="text" name="deduction-${emp.id}" class="payroll-deduction" data-money inputmode="numeric" value="" placeholder="0" style="width:90px" aria-label="Potongan ${esc(emp.name)}"></td>
                 <td class="num payroll-net strong">—</td>
               </tr>`,
                 )
@@ -4677,14 +4690,26 @@ function openPayrollModal() {
       const current = new FormData(element);
       const items = [];
       for (const emp of employees) {
-        const days = Number(current.get(`days-${emp.id}`) || 0);
+        const hk = Number(current.get(`hk-${emp.id}`) || 0);
+        const standby = Number(current.get(`standby-${emp.id}`) || 0);
+        const overtime = Number(current.get(`overtime-${emp.id}`) || 0);
         const allowance = money(current.get(`allowance-${emp.id}`));
         const deduction = money(current.get(`deduction-${emp.id}`));
-        if (days > 0 || allowance > 0 || deduction > 0) {
-          items.push({ employee_id: emp.id, days, allowance, deduction });
+        if (hk > 0 || standby > 0 || overtime > 0 || allowance > 0 || deduction > 0) {
+          items.push({
+            employee_id: emp.id,
+            hk_days: hk,
+            standby_count: standby,
+            overtime_amount: overtime,
+            daily_wage: emp.daily_wage || 0,
+            standby_value: emp.standby_value || 0,
+            overtime_rate: emp.overtime_rate || 0,
+            allowance,
+            deduction,
+          });
         }
       }
-      if (!items.length) throw new Error("Isi minimal satu karyawan dengan hari kerja atau tunjangan.");
+      if (!items.length) throw new Error("Isi minimal satu karyawan dengan komponen upah.");
       const result = await api("/payrolls", {
         method: "POST",
         body: {
@@ -4712,20 +4737,25 @@ function openPayrollModal() {
     for (const emp of employees) {
       const row = form.querySelector(`tr[data-employee="${emp.id}"]`);
       if (!row) continue;
-      const days = Number(row.querySelector(".payroll-days").value || 0);
+      const hk = Number(row.querySelector(".payroll-hk").value || 0);
+      const standby = Number(row.querySelector(".payroll-standby").value || 0);
+      const overtime = Number(row.querySelector(".payroll-overtime").value || 0);
       const allowance = money(row.querySelector(".payroll-allowance").value);
       const deductionValue = money(row.querySelector(".payroll-deduction").value);
-      const employeeGross = Math.round(days * (Number(emp.daily_wage) || 0)) + allowance;
+      const employeeGross = Math.round(hk * (Number(emp.daily_wage) || 0))
+        + Math.round(standby * (Number(emp.standby_value) || 0))
+        + Math.round(overtime * (Number(emp.overtime_rate) || 0))
+        + allowance;
       const employeeNet = Math.max(0, employeeGross - deductionValue);
       row.querySelector(".payroll-net").textContent = employeeGross > 0 ? rp(employeeNet) : "—";
-      if (days > 0 || allowance > 0 || deductionValue > 0) count += 1;
+      if (hk > 0 || standby > 0 || overtime > 0 || allowance > 0 || deductionValue > 0) count += 1;
       gross += employeeGross;
       deduction += deductionValue;
       net += employeeNet;
     }
     totals.textContent = count
       ? `${count} karyawan · Upah kotor ${rp(gross)} · Potongan ${rp(deduction)} · Dibayar ${rp(net)}`
-      : "Isi jumlah hari kerja (dan tunjangan/potongan bila ada).";
+      : "Isi komponen upah (HK, standby, lembur, tunjangan, potongan).";
   };
   const applyAttendance = () => {
     const pf = form.querySelector('input[name="period_from"]')?.value || "";
@@ -4736,21 +4766,27 @@ function openPayrollModal() {
       const ws = a.week_start || "";
       const we = a.week_end || ws;
       if (ws < pf || we > pt) continue;
-      totals.set(a.employee_id, (totals.get(a.employee_id) || 0) + (Number(a.days_worked) || 0));
+      const cur = totals.get(a.employee_id) || { hk: 0, standby: 0, overtime: 0 };
+      cur.hk += Number(a.hk_days ?? a.days_worked ?? 0) || 0;
+      cur.standby += Number(a.standby_count || 0) || 0;
+      cur.overtime += Number(a.overtime_amount ?? a.overtime_hours ?? 0) || 0;
+      totals.set(a.employee_id, cur);
     }
     if (!totals.size) return;
     for (const emp of employees) {
       const row = form.querySelector(`tr[data-employee="${emp.id}"]`);
       if (!row) continue;
-      const input = row.querySelector(".payroll-days");
-      const value = totals.get(emp.id);
-      if (value !== undefined) input.value = value;
+      const t = totals.get(emp.id);
+      if (!t) continue;
+      row.querySelector(".payroll-hk").value = t.hk;
+      row.querySelector(".payroll-standby").value = t.standby;
+      row.querySelector(".payroll-overtime").value = t.overtime;
     }
     updateTotals();
   };
   form.querySelector('input[name="period_from"]')?.addEventListener("change", applyAttendance);
   form.querySelector('input[name="period_to"]')?.addEventListener("change", applyAttendance);
-  form.querySelectorAll(".payroll-days, .payroll-allowance, .payroll-deduction").forEach((input) =>
+  form.querySelectorAll(".payroll-hk, .payroll-standby, .payroll-overtime, .payroll-allowance, .payroll-deduction").forEach((input) =>
     input.addEventListener("input", updateTotals),
   );
   updateTotals();
@@ -4976,7 +5012,7 @@ function attendancesView() {
   <article class="card">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Karyawan</th><th>Proyek</th><th>Minggu</th><th class="num">Hari</th><th class="num">Lembur (jam)</th><th>Catatan</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Karyawan</th><th>Proyek</th><th>Minggu</th><th class="num">HK</th><th class="num">Standby</th><th class="num">Lembur</th><th>Catatan</th><th class="num">Aksi</th></tr></thead>
         <tbody>
           ${rows.length
             ? rows
@@ -4985,8 +5021,9 @@ function attendancesView() {
                 <td class="strong">${esc(row.employee_name || "—")}</td>
                 <td>${esc(row.project_code || "—")}</td>
                 <td>${esc(fmtDate(row.week_start))}${row.week_end ? ` – ${esc(fmtDate(row.week_end))}` : ""}</td>
-                <td class="num">${num(row.days_worked)}</td>
-                <td class="num">${num(row.overtime_hours)}</td>
+                <td class="num">${num(row.hk_days ?? row.days_worked)}</td>
+                <td class="num">${num(row.standby_count)}</td>
+                <td class="num">${num(row.overtime_amount ?? row.overtime_hours)}</td>
                 <td>${esc(row.note || "—")}</td>
                 <td class="num">
                   <button type="button" class="btn small" data-action="edit-attendance" data-id="${row.id}">Ubah</button>
@@ -4995,7 +5032,7 @@ function attendancesView() {
               </tr>`,
                 )
                 .join("")
-            : `<tr><td colspan="7"><p class="empty">Belum ada presensi. Klik + Tambah presensi.</p></td></tr>`}
+            : `<tr><td colspan="8"><p class="empty">Belum ada presensi. Klik + Tambah presensi.</p></td></tr>`}
         </tbody>
       </table>
     </div>
@@ -5017,8 +5054,12 @@ function openAttendanceModal(attendanceId = null) {
         ${field("Minggu sampai", `<input type="date" name="week_end" id="f-week_end" value="${row?.week_end || ""}">`)}
       </div>
       <div class="field-row">
-        ${field("Hari kerja", `<input type="number" name="days_worked" id="f-days_worked" min="0" step="0.5" value="${row?.days_worked ?? 0}">`)}
-        ${field("Lembur (jam)", `<input type="number" name="overtime_hours" id="f-overtime_hours" min="0" step="0.5" value="${row?.overtime_hours ?? 0}">`)}
+        ${field("Hari kerja penuh (HK)", `<input type="number" name="hk_days" id="f-hk_days" min="0" step="0.5" value="${row?.hk_days ?? row?.days_worked ?? 0}">`)}
+        ${field("Standby (kali)", `<input type="number" name="standby_count" id="f-standby_count" min="0" step="1" value="${row?.standby_count ?? 0}">`)}
+      </div>
+      <div class="field-row">
+        ${field("Lembur (jam/kali)", `<input type="number" name="overtime_amount" id="f-overtime_amount" min="0" step="0.5" value="${row?.overtime_amount ?? row?.overtime_hours ?? 0}">`)}
+        <div></div>
       </div>
       ${field("Catatan", textInput("note", row?.note || "", "Opsional"))}
     </div>`;
@@ -5034,8 +5075,9 @@ function openAttendanceModal(attendanceId = null) {
         project_id: data.get("project_id") || null,
         week_start: data.get("week_start"),
         week_end: data.get("week_end") || "",
-        days_worked: Number(data.get("days_worked") || 0),
-        overtime_hours: Number(data.get("overtime_hours") || 0),
+        hk_days: Number(data.get("hk_days") || 0),
+        standby_count: Number(data.get("standby_count") || 0),
+        overtime_amount: Number(data.get("overtime_amount") || 0),
         note: data.get("note") || "",
       };
       if (row) await api(`/attendances/${row.id}`, { method: "PUT", body: payload });
