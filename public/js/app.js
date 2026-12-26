@@ -6563,6 +6563,7 @@ document.addEventListener("input", (event) => {
 const NAV_MODULE_KEY = "lk.navModuleOpen";
 /* Submodul tiap modul: menentukan modul yang terbuka saat halaman dibuka. */
 const VIEW_MODULE = {
+  home: "home",
   transactions: "transaction",
   ledger: "transaction",
   overview: "dashboard",
