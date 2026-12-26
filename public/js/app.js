@@ -2539,6 +2539,96 @@ function prevIsoDate(iso) {
   return ymd(d);
 }
 
+/* ---- popup rincian transaksi per akun COA ---- */
+
+const coaCodeButton = (code) =>
+  `<button type="button" class="journal-ref-link acct-code" data-action="view-coa-detail" data-code="${esc(code)}" title="Lihat detail transaksi akun ${esc(code)}">${esc(code)}</button>`;
+
+/** Popup semua baris jurnal untuk satu akun COA pada periode laporan aktif. */
+function openCoaDetail(code) {
+  const wanted = String(code || "").trim();
+  if (!wanted) return undefined;
+  const account = acctAccount(wanted) || { code: wanted, name: "", group: "" };
+  const { from, to } = ui.acct;
+  const openingDate = from ? prevIsoDate(from) : "";
+  const openingMove = openingDate ? acctMovements("", openingDate).get(wanted) : null;
+  const opening = openingMove ? acctBalanceFor(account, openingMove) : 0;
+  const lines = [];
+  for (const journal of db.journals || []) {
+    const date = String(journal.date || "");
+    if (from && date < from) continue;
+    if (to && date > to) continue;
+    for (const line of journal.lines || []) {
+      if (String(line.account || "").trim() !== wanted) continue;
+      lines.push({
+        journal_id: journal.id,
+        date,
+        ref: journal.ref || "",
+        description: journal.description || "",
+        memo: line.memo || "",
+        debit: Number(line.debit) || 0,
+        credit: Number(line.credit) || 0,
+      });
+    }
+  }
+  lines.sort(
+    (a, b) =>
+      String(a.date).localeCompare(String(b.date)) || journalRefSeq(a.ref) - journalRefSeq(b.ref),
+  );
+  let running = opening;
+  const rows = lines.map((row) => {
+    const signed = row.debit - row.credit;
+    running += acctIsDebitNormal(account.group) ? signed : -signed;
+    return { ...row, saldo: running };
+  });
+  const totalDebit = rows.reduce((sum, row) => sum + row.debit, 0);
+  const totalCredit = rows.reduce((sum, row) => sum + row.credit, 0);
+  const body = `
+    <div class="journal-detail">
+      <div class="journal-detail-meta">
+        <div><span>Kode akun</span><strong>${esc(account.code)}</strong></div>
+        <div><span>Kelompok</span><strong>${esc(account.group || "—")}</strong></div>
+        <div><span>Nama akun</span><strong>${esc(account.name || "—")}</strong></div>
+      </div>
+      <div class="table-wrap">
+        <table class="journal-detail-table">
+          <thead><tr><th>Tanggal</th><th>No. Jurnal</th><th>Keterangan</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead>
+          <tbody>
+            <tr><td colspan="6" class="strong">Saldo awal${openingDate ? ` per ${esc(fmtDate(openingDate))}` : ""}</td><td class="num strong">${acctCell(opening)}</td></tr>
+            ${rows.length
+              ? rows
+                  .map(
+                    (row) => `<tr>
+                  <td>${esc(fmtDate(row.date))}</td>
+                  <td class="strong"><button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}" title="Lihat rincian jurnal">${esc(row.ref || "—")}</button></td>
+                  <td>${esc(row.description || "—")}</td>
+                  <td>${esc(row.memo || "—")}</td>
+                  <td class="num">${row.debit ? rp(row.debit) : "—"}</td>
+                  <td class="num">${row.credit ? rp(row.credit) : "—"}</td>
+                  <td class="num">${acctCell(row.saldo)}</td>
+                </tr>`,
+                  )
+                  .join("")
+              : `<tr><td colspan="7"><p class="empty">Belum ada transaksi untuk akun ini pada periode ini.</p></td></tr>`}
+            <tr class="total"><td colspan="4">Total</td><td class="num">${rp(totalDebit)}</td><td class="num">${rp(totalCredit)}</td><td class="num">${acctCell(running)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="ledger-foot"><span class="summary">${rows.length} transaksi · Debit ${rp(totalDebit)} · Kredit ${rp(totalCredit)}</span></p>
+    </div>`;
+
+  const form = showModal({
+    title: `Rincian transaksi akun ${account.code}${account.name ? ` - ${account.name}` : ""}`,
+    subtitle: `${account.group || "—"} · saldo normal ${acctIsDebitNormal(account.group) ? "Debit" : "Kredit"} · Periode: ${acctRangeLabel()}`,
+    body,
+    submit: "Tutup",
+    onSubmit: async () => {},
+  });
+  form.classList.add("modal-card-wide");
+  form.querySelector("[data-cancel]").hidden = true;
+  return undefined;
+}
+
 /* ---- halaman: Chart of Accounts ---- */
 
 function coaView() {
@@ -2565,7 +2655,7 @@ function coaView() {
         <tbody>
           ${rows.length
             ? rows.map((row) => `<tr>
-                <td class="strong">${esc(row.code)}</td>
+                <td class="strong">${coaCodeButton(row.code)}</td>
                 <td>${esc(row.name)}</td>
                 <td><span class="chip gray">${esc(row.group)}</span></td>
                 <td>${acctIsDebitNormal(row.group) ? "Debit" : "Kredit"}</td>
@@ -2605,7 +2695,7 @@ function jurnalEfektifView() {
                 <td>${esc(fmtDate(row.date))}</td>
                 <td class="strong"><button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}">${esc(row.ref || "—")}</button></td>
                 <td>${esc(row.description || "—")}</td>
-                <td>${esc(row.account)}</td>
+                <td>${coaCodeButton(row.account)}</td>
                 <td>${esc(row.name || "—")}</td>
                 <td>${esc(row.group || "—")}</td>
                 <td>${esc(row.memo || "—")}</td>
@@ -2703,7 +2793,7 @@ function trialBalanceView() {
         <tbody>
           ${rows.length
             ? rows.map((row) => `<tr>
-                <td class="strong">${esc(row.code)}</td>
+                <td class="strong">${coaCodeButton(row.code)}</td>
                 <td>${esc(row.name)}</td>
                 <td>${esc(row.group)}</td>
                 <td class="num">${row.saldo > 0 ? acctCell(row.saldo) : "—"}</td>
@@ -2722,7 +2812,7 @@ function trialBalanceView() {
 function acctIncomeSection(title, list, totalLabel, total) {
   if (!list.length) return "";
   return `<tr class="acct-section"><td colspan="2">${esc(title)}</td></tr>
-    ${list.map((row) => `<tr><td><span class="acct-code">${esc(row.code)}</span> ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
+    ${list.map((row) => `<tr><td>${coaCodeButton(row.code)} ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
     <tr class="acct-sub"><td>${esc(totalLabel)}</td><td class="num">${acctCell(total)}</td></tr>`;
 }
 
@@ -2786,7 +2876,7 @@ function incomeStatementView() {
 function acctBalanceSection(title, list, totalLabel, total) {
   if (!list.length) return "";
   return `<tr class="acct-section"><td colspan="2">${esc(title)}</td></tr>
-    ${list.map((row) => `<tr><td><span class="acct-code">${esc(row.code)}</span> ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
+    ${list.map((row) => `<tr><td>${coaCodeButton(row.code)} ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
     <tr class="acct-sub"><td>${esc(totalLabel)}</td><td class="num">${acctCell(total)}</td></tr>`;
 }
 
@@ -2829,7 +2919,7 @@ function balanceSheetView() {
           ${acctBalanceSection("Liabilitas Jangka Panjang", bs.liabLong, "Total liabilitas jangka panjang", bs.liabLongTotal)}
           <tr class="acct-sub"><td>Total liabilitas</td><td class="num">${acctCell(bs.liabilities)}</td></tr>
           <tr class="acct-section"><td colspan="2">Ekuitas</td></tr>
-          ${bs.equityRows.map((row) => `<tr><td><span class="acct-code">${esc(row.code)}</span> ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
+          ${bs.equityRows.map((row) => `<tr><td>${coaCodeButton(row.code)} ${esc(row.name)}</td><td class="num">${acctCell(row.saldo)}</td></tr>`).join("")}
           <tr><td>Laba (rugi) periode berjalan</td><td class="num">${acctCell(bs.netIncome)}</td></tr>
           <tr class="acct-sub"><td>Total ekuitas</td><td class="num">${acctCell(bs.totalEquity)}</td></tr>
           <tr class="acct-total"><td>Total liabilitas dan ekuitas</td><td class="num">${acctCell(bs.totalLiabEquity)}</td></tr>
@@ -2981,7 +3071,7 @@ function openJournalDetail(journalId) {
             ${lines
               .map(
                 (line) => `<tr>
-                  <td>${esc(line.account)}</td>
+                  <td>${coaCodeButton(line.account)}</td>
                   <td>${esc(journalAccountName(line.account))}</td>
                   <td>${esc(line.memo || "—")}</td>
                   <td class="num">${line.debit ? rp(line.debit) : "—"}</td>
@@ -4916,6 +5006,9 @@ async function handleAction(action, element) {
 
     case "new-journal":
       return openJournalModal();
+
+    case "view-coa-detail":
+      return openCoaDetail(element.dataset.code);
 
     case "view-journal":
       return openJournalDetail(id);

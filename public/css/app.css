@@ -688,6 +688,8 @@ tr.selected:hover td { background: #dcebff; }
 .acct-filters .search { max-width: 360px; }
 .acct-report td, .acct-report th { padding-top: 9px; padding-bottom: 9px; }
 .acct-code { display: inline-block; min-width: 46px; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+button.journal-ref-link.acct-code { color: var(--blue); font-weight: 600; text-align: left; }
+button.journal-ref-link.acct-code:hover { color: var(--blue-focus); }
 .acct-section td {
   background: var(--pearl);
   font-size: 11px;
