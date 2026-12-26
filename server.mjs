@@ -384,8 +384,6 @@ async function handleApi(req, res, url) {
       resource === "journals" ||
       resource === "employees" ||
       resource === "payrolls" ||
-      resource === "attendances" ||
-      resource === "daily-attendances" ||
       resource === "kasbons" ||
       (resource === "projects" && method !== "GET") ||
       (resource === "transactions" && method === "DELETE");
@@ -509,24 +507,6 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, await payPayroll(actor, id, await readJson(req)));
     if (id && method === "DELETE") return sendJson(res, 200, await deletePayroll(actor, id));
     throw new HttpError(405, "Metode tidak didukung untuk payroll.");
-  }
-
-  if (resource === "attendances") {
-    if (!id && method === "POST") return sendJson(res, 201, await createAttendance(actor, await readJson(req)));
-    if (id && method === "PUT") return sendJson(res, 200, await updateAttendance(actor, id, await readJson(req)));
-    if (id && method === "DELETE") return sendJson(res, 200, await deleteAttendance(actor, id));
-    throw new HttpError(405, "Metode tidak didukung untuk presensi.");
-  }
-
-  if (resource === "daily-attendances") {
-    if (method === "POST") {
-      const body = await readJson(req);
-      if (body?.aggregate) {
-        return sendJson(res, 200, await aggregateWeeklyAttendance(actor, body));
-      }
-      return sendJson(res, 201, await saveDailyAttendances(actor, body));
-    }
-    throw new HttpError(405, "Metode tidak didukung untuk absensi harian.");
   }
 
   if (resource === "kasbons") {

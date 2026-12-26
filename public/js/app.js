@@ -3834,8 +3834,6 @@ const VIEWS = {
   employees: employeesView,
   payrolls: payrollView,
   hrdebts: hrDebtsView,
-  attendances: attendancesView,
-  dailyattendance: dailyAttendanceView,
 };
 
 /* -------------------------------------------------------------------- modal */
