@@ -2544,10 +2544,18 @@ function prevIsoDate(iso) {
 const coaCodeButton = (code) =>
   `<button type="button" class="journal-ref-link acct-code" data-action="view-coa-detail" data-code="${esc(code)}" title="Lihat detail transaksi akun ${esc(code)}">${esc(code)}</button>`;
 
+/** Buka kembali popup sebelumnya (tombol Kembali di dalam popup). */
+function openPreviousPopup(prev) {
+  if (!prev) return;
+  if (prev.kind === "coa") openCoaDetail(prev.code, null);
+  else if (prev.kind === "journal") openJournalDetail(prev.id, null);
+}
+
 /** Popup semua baris jurnal untuk satu akun COA pada periode laporan aktif. */
-function openCoaDetail(code) {
+function openCoaDetail(code, backPrev = null) {
   const wanted = String(code || "").trim();
   if (!wanted) return undefined;
+  popupCtx = { kind: "coa", code: wanted };
   const account = acctAccount(wanted) || { code: wanted, name: "", group: "" };
   const { from, to } = ui.acct;
   const openingDate = from ? prevIsoDate(from) : "";
@@ -2585,6 +2593,7 @@ function openCoaDetail(code) {
   const totalCredit = rows.reduce((sum, row) => sum + row.credit, 0);
   const body = `
     <div class="journal-detail">
+      ${backPrev ? `<div class="journal-detail-actions"><button type="button" class="btn small" data-popup-back>← Kembali</button></div>` : ""}
       <div class="journal-detail-meta">
         <div><span>Kode akun</span><strong>${esc(account.code)}</strong></div>
         <div><span>Kelompok</span><strong>${esc(account.group || "—")}</strong></div>
@@ -2626,6 +2635,10 @@ function openCoaDetail(code) {
   });
   form.classList.add("modal-card-wide");
   form.querySelector("[data-cancel]").hidden = true;
+  form.querySelector("[data-popup-back]")?.addEventListener("click", () => {
+    modal.close();
+    openPreviousPopup(backPrev);
+  });
   return undefined;
 }
 
@@ -3042,14 +3055,16 @@ function journalView() {
   <p class="ledger-foot"><span class="summary">${rows.length} jurnal · Total debit ${rp(sumDebit)} · Total kredit ${rp(sumCredit)}</span></p>`;
 }
 
-function openJournalDetail(journalId) {
+function openJournalDetail(journalId, backPrev = null) {
   const row = (db.journals || []).find((item) => item.id === Number(journalId));
   if (!row) return toast("Jurnal tidak ditemukan.", "error");
+  popupCtx = { kind: "journal", id: row.id };
   const lines = row.lines || [];
   const totals = journalTotals(row);
   const body = `
     <div class="journal-detail">
       <div class="journal-detail-actions">
+        ${backPrev ? `<button type="button" class="btn small" data-popup-back>← Kembali</button>` : ""}
         <button type="button" class="btn small" id="journal-detail-edit">Ubah</button>
         ${row.src_type
           ? ""
@@ -3121,6 +3136,10 @@ function openJournalDetail(journalId) {
     }
   });
   form.querySelector("#journal-detail-print").addEventListener("click", () => printJournal(row));
+  form.querySelector("[data-popup-back]")?.addEventListener("click", () => {
+    modal.close();
+    openPreviousPopup(backPrev);
+  });
 }
 
 /** Jurnal gabungan: pilih transaksi sumber yang mau diubah. */
@@ -3815,6 +3834,12 @@ const VIEWS = {
 /* -------------------------------------------------------------------- modal */
 
 const modal = document.getElementById("modal");
+
+/* Popup terakhir yang terbuka (rincian COA atau jurnal) untuk tombol Kembali. */
+let popupCtx = null;
+modal.addEventListener("close", () => {
+  popupCtx = null;
+});
 
 function showModal({ title, subtitle = "", body, submit = "Simpan", danger = false, onSubmit }) {
   modal.innerHTML = `
@@ -5007,11 +5032,15 @@ async function handleAction(action, element) {
     case "new-journal":
       return openJournalModal();
 
-    case "view-coa-detail":
-      return openCoaDetail(element.dataset.code);
+    case "view-coa-detail": {
+      const prev = popupCtx && popupCtx.kind === "journal" ? popupCtx : null;
+      return openCoaDetail(element.dataset.code, prev);
+    }
 
-    case "view-journal":
-      return openJournalDetail(id);
+    case "view-journal": {
+      const prev = popupCtx && popupCtx.kind === "coa" ? popupCtx : null;
+      return openJournalDetail(id, prev);
+    }
 
     case "ledger-category-chart":
       return openLedgerCategoryChart();
