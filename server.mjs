@@ -30,8 +30,10 @@ import {
   createCashCode,
   createCashflow,
   createCategory,
+  createEmployee,
   createJournal,
   createParty,
+  createPayroll,
   createProject,
   createTransaction,
   createUser,
@@ -40,8 +42,10 @@ import {
   deleteCashCode,
   deleteCashflow,
   deleteCategory,
+  deleteEmployee,
   deleteJournal,
   deleteParty,
+  deletePayroll,
   deleteProject,
   deleteTransaction,
   deleteUser,
@@ -62,6 +66,7 @@ import {
   updateCashCode,
   updateCashflow,
   updateCategory,
+  updateEmployee,
   updateJournal,
   updateParty,
   updateProject,
@@ -370,6 +375,8 @@ async function handleApi(req, res, url) {
       resource === "assets" ||
       resource === "cash-codes" ||
       resource === "journals" ||
+      resource === "employees" ||
+      resource === "payrolls" ||
       (resource === "projects" && method !== "GET") ||
       (resource === "transactions" && method === "DELETE");
     if (blocked) {
@@ -477,6 +484,19 @@ async function handleApi(req, res, url) {
     if (id && method === "PUT") return sendJson(res, 200, await updateAsset(actor, id, await readJson(req)));
     if (id && method === "DELETE") return sendJson(res, 200, await deleteAsset(actor, id));
     throw new HttpError(405, "Metode tidak didukung untuk aset perusahaan.");
+  }
+
+  if (resource === "employees") {
+    if (!id && method === "POST") return sendJson(res, 201, await createEmployee(actor, await readJson(req)));
+    if (id && method === "PUT") return sendJson(res, 200, await updateEmployee(actor, id, await readJson(req)));
+    if (id && method === "DELETE") return sendJson(res, 200, await deleteEmployee(actor, id));
+    throw new HttpError(405, "Metode tidak didukung untuk karyawan.");
+  }
+
+  if (resource === "payrolls") {
+    if (!id && method === "POST") return sendJson(res, 201, await createPayroll(actor, await readJson(req)));
+    if (id && method === "DELETE") return sendJson(res, 200, await deletePayroll(actor, id));
+    throw new HttpError(405, "Metode tidak didukung untuk payroll.");
   }
 
   if (resource === "export-buku-kas" && method === "POST") {

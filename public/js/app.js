@@ -3829,6 +3829,8 @@ const VIEWS = {
   "income-statement": incomeStatementView,
   "balance-sheet": balanceSheetView,
   "financial-position": financialPositionView,
+  employees: employeesView,
+  payrolls: payrollView,
 };
 
 /* -------------------------------------------------------------------- modal */
@@ -4393,6 +4395,307 @@ function openAssetModal(assetId = null) {
       toast(row ? "Aset diperbarui." : `Aset ${payload.name} disimpan.`);
     },
   });
+}
+
+/* ------------------------------------------------------------------- HRIS */
+
+function employeesView() {
+  const rows = [...(db.employees || [])].sort((a, b) =>
+    String(a.name).localeCompare(String(b.name), "id", { sensitivity: "base" }),
+  );
+  const activeRows = rows.filter((row) => row.status !== "Nonaktif");
+  const totalWage = activeRows.reduce((sum, row) => sum + (Number(row.daily_wage) || 0), 0);
+  return `
+  <header class="page-head">
+    <div><h1>Karyawan</h1><p>Master data karyawan untuk payroll: upah harian, jabatan, dan status.</p></div>
+    <div class="head-actions">
+      <button class="btn primary" data-action="new-employee">+ Karyawan</button>
+    </div>
+  </header>
+  <section class="kpis">
+    ${kpi("Total karyawan", rows.length, `${activeRows.length} aktif`)}
+    ${kpi("Karyawan aktif", activeRows.length, "Siap diproses payroll")}
+    ${kpi("Total upah harian", rp(totalWage), "Semua karyawan aktif per hari")}
+  </section>
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Nama</th><th>Jabatan</th><th class="num">Upah Harian</th><th>Status</th><th>Tanggal Masuk</th><th>Telepon</th><th class="num">Aksi</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows
+                .map(
+                  (row) => `<tr>
+                <td class="strong">${esc(row.name)}</td>
+                <td>${esc(row.position || "—")}</td>
+                <td class="num">${row.daily_wage ? rp(row.daily_wage) : "—"}</td>
+                <td><span class="chip ${row.status === "Nonaktif" ? "gray" : "green"}">${esc(row.status || "Aktif")}</span></td>
+                <td>${row.join_date ? esc(fmtDate(row.join_date)) : "—"}</td>
+                <td>${esc(row.phone || "—")}</td>
+                <td class="num">
+                  <button type="button" class="btn small" data-action="edit-employee" data-id="${row.id}">Ubah</button>
+                  <button type="button" class="btn small danger" data-action="delete-employee" data-id="${row.id}">Hapus</button>
+                </td>
+              </tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="7"><p class="empty">Belum ada karyawan. Tambahkan lewat tombol + Karyawan.</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+function openEmployeeModal(employeeId = null) {
+  const row = employeeId ? (db.employees || []).find((item) => item.id === Number(employeeId)) : null;
+  const body = `
+    <div class="form-grid">
+      <div class="field-row">
+        ${field("Nama", textInput("name", row?.name ?? "", "Nama lengkap karyawan"))}
+        ${field("Jabatan", textInput("position", row?.position ?? "", "Contoh: Operator, Kenek"))}
+      </div>
+      <div class="field-row">
+        ${field("Upah harian", `<input type="text" name="daily_wage" id="f-daily_wage" data-money inputmode="numeric" value="${row ? num(row.daily_wage) : ""}" placeholder="0">`)}
+        ${field("Status", `<select name="status" id="f-status">${["Aktif", "Nonaktif"].map((name) => `<option value="${name}"${(row?.status ?? "Aktif") === name ? " selected" : ""}>${name}</option>`).join("")}</select>`)}
+      </div>
+      <div class="field-row">
+        ${field("Tanggal masuk", `<input type="date" name="join_date" id="f-join_date" value="${row?.join_date ?? ""}">`)}
+        ${field("Telepon", textInput("phone", row?.phone ?? "", "Opsional"))}
+      </div>
+      ${field("Catatan", textInput("note", row?.note ?? "", "Opsional"))}
+    </div>`;
+
+  showModal({
+    title: row ? "Ubah karyawan" : "Karyawan baru",
+    subtitle: "Upah harian menjadi dasar payroll; nilainya disimpan per karyawan saat payroll diproses.",
+    body,
+    onSubmit: async (element) => {
+      const data = new FormData(element);
+      const payload = {
+        name: data.get("name"),
+        position: data.get("position"),
+        daily_wage: money(data.get("daily_wage")),
+        status: data.get("status"),
+        join_date: data.get("join_date"),
+        phone: data.get("phone"),
+        note: data.get("note"),
+      };
+      if (!String(payload.name || "").trim()) throw new Error("Nama karyawan wajib diisi.");
+      if (row) await api(`/employees/${row.id}`, { method: "PUT", body: payload });
+      else await api("/employees", { method: "POST", body: payload });
+      await reload();
+      toast(row ? "Karyawan diperbarui." : `Karyawan ${payload.name} disimpan.`);
+    },
+  });
+}
+
+function payrollsSorted() {
+  return [...(db.payrolls || [])].sort(
+    (a, b) => String(b.date || "").localeCompare(String(a.date || "")) || (b.id || 0) - (a.id || 0),
+  );
+}
+
+function payrollView() {
+  const rows = payrollsSorted();
+  const employees = db.employees || [];
+  const active = employees.filter((row) => row.status !== "Nonaktif").length;
+  const paid = rows.reduce((sum, row) => sum + (Number(row.total_net) || 0), 0);
+  const deducted = rows.reduce((sum, row) => sum + (Number(row.total_deduction) || 0), 0);
+  return `
+  <header class="page-head">
+    <div><h1>Payroll</h1><p>Proses upah karyawan: hitung upah harian, tunjangan, dan potongan kasbon, lalu otomatis buat jurnal (5201 Upah, 1206 Kasbon, 1104 Kas DPM).</p></div>
+    <div class="head-actions">
+      <button class="btn primary" data-action="new-payroll">+ Proses Payroll</button>
+    </div>
+  </header>
+  <section class="kpis">
+    ${kpi("Karyawan aktif", active, `${employees.length} karyawan terdaftar`)}
+    ${kpi("Total dibayar", rp(paid), `${rows.length} proses payroll`)}
+    ${kpi("Potongan kasbon", rp(deducted), "Dikreditkan ke akun 1206")}
+  </section>
+  <article class="card">
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Pekerja</th><th class="num">Upah kotor</th><th class="num">Potongan</th><th class="num">Dibayar</th><th>Jurnal</th><th class="num">Aksi</th></tr></thead>
+        <tbody>
+          ${rows.length
+            ? rows
+                .map(
+                  (row) => `<tr>
+                <td>${esc(fmtDate(row.date))}</td>
+                <td>${esc(row.description || "—")}</td>
+                <td class="num">${(row.items || []).length}</td>
+                <td class="num">${rp(row.total_gross)}</td>
+                <td class="num">${row.total_deduction ? rp(row.total_deduction) : "—"}</td>
+                <td class="num strong">${rp(row.total_net)}</td>
+                <td>${row.journal_id ? `<button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}" title="Lihat rincian jurnal">${esc(row.journal_ref || "Jurnal")}</button>` : "—"}</td>
+                <td class="num">
+                  <button type="button" class="btn small" data-action="view-payroll" data-id="${row.id}">Rincian</button>
+                  <button type="button" class="btn small danger" data-action="delete-payroll" data-id="${row.id}">Hapus</button>
+                </td>
+              </tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="8"><p class="empty">Belum ada payroll. Klik + Proses Payroll untuk menghitung upah karyawan.</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>`;
+}
+
+function openPayrollDetail(payrollId) {
+  const row = (db.payrolls || []).find((item) => item.id === Number(payrollId));
+  if (!row) return toast("Payroll tidak ditemukan.", "error");
+  const items = row.items || [];
+  const period =
+    row.period_from || row.period_to
+      ? `${row.period_from ? fmtDate(row.period_from) : "…"} – ${row.period_to ? fmtDate(row.period_to) : "…"}`
+      : "—";
+  const body = `
+    <div class="journal-detail">
+      <div class="journal-detail-meta">
+        <div><span>Tanggal</span><strong>${esc(fmtDate(row.date))}</strong></div>
+        <div><span>Periode</span><strong>${esc(period)}</strong></div>
+        <div><span>Keterangan</span><strong>${esc(row.description || "—")}</strong></div>
+      </div>
+      <div class="table-wrap">
+        <table class="journal-detail-table">
+          <thead><tr><th>Karyawan</th><th class="num">Hari</th><th class="num">Upah/hari</th><th class="num">Tunjangan</th><th class="num">Kotor</th><th class="num">Potongan</th><th class="num">Dibayar</th></tr></thead>
+          <tbody>
+            ${items
+              .map(
+                (item) => `<tr>
+              <td class="strong">${esc(item.name)}${item.position ? `<br><small style="color:var(--muted)">${esc(item.position)}</small>` : ""}</td>
+              <td class="num">${num(item.days)}</td>
+              <td class="num">${rp(item.daily_wage)}</td>
+              <td class="num">${item.allowance ? rp(item.allowance) : "—"}</td>
+              <td class="num">${rp(item.gross)}</td>
+              <td class="num">${item.deduction ? rp(item.deduction) : "—"}</td>
+              <td class="num strong">${rp(item.net)}</td>
+            </tr>`,
+              )
+              .join("")}
+            <tr class="total"><td colspan="4">Total</td><td class="num">${rp(row.total_gross)}</td><td class="num">${rp(row.total_deduction)}</td><td class="num">${rp(row.total_net)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      ${row.journal_id ? `<div class="journal-detail-actions"><button type="button" class="btn small" data-action="view-journal" data-id="${row.journal_id}">Lihat jurnal ${esc(row.journal_ref || "")}</button></div>` : ""}
+    </div>`;
+  const form = showModal({
+    title: `Rincian payroll ${row.description || ""}`.trim(),
+    subtitle: "Upah karyawan yang dibayarkan pada proses ini.",
+    body,
+    submit: "Tutup",
+    onSubmit: async () => {},
+  });
+  form.classList.add("modal-card-wide");
+  form.querySelector("[data-cancel]").hidden = true;
+  return undefined;
+}
+
+function openPayrollModal() {
+  const employees = (db.employees || []).filter((row) => row.status !== "Nonaktif");
+  if (!employees.length) {
+    toast("Tambahkan karyawan aktif terlebih dahulu.", "error");
+    location.hash = "#/employees";
+    return;
+  }
+  const body = `
+    <div class="form-grid">
+      <div class="field-row">
+        ${field("Tanggal pembayaran", `<input type="date" name="date" id="f-date" value="${todayIso()}">`)}
+        ${field("Keterangan", textInput("description", "", "Opsional — mis. Upah minggu ke-1"))}
+      </div>
+      <div class="field-row">
+        ${field("Periode dari", `<input type="date" name="period_from" id="f-period_from" value="">`)}
+        ${field("Periode sampai", `<input type="date" name="period_to" id="f-period_to" value="">`)}
+      </div>
+      <div class="field">
+        <label>Komponen upah (hari kerja × upah harian + tunjangan − potongan kasbon)</label>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Karyawan</th><th class="num">Upah/hari</th><th class="num">Hari</th><th class="num">Tunjangan</th><th class="num">Potongan</th><th class="num">Dibayar</th></tr></thead>
+            <tbody>
+              ${employees
+                .map(
+                  (emp) => `<tr data-employee="${emp.id}">
+                <td class="strong">${esc(emp.name)}</td>
+                <td class="num">${rp(emp.daily_wage || 0)}</td>
+                <td class="num"><input type="number" class="payroll-days" min="0" step="0.5" value="0" style="width:72px" aria-label="Hari kerja ${esc(emp.name)}"></td>
+                <td class="num"><input type="text" class="payroll-allowance" data-money inputmode="numeric" value="" placeholder="0" style="width:110px" aria-label="Tunjangan ${esc(emp.name)}"></td>
+                <td class="num"><input type="text" class="payroll-deduction" data-money inputmode="numeric" value="" placeholder="0" style="width:110px" aria-label="Potongan ${esc(emp.name)}"></td>
+                <td class="num payroll-net strong">—</td>
+              </tr>`,
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <p class="modal-text" id="payroll-total">Isi jumlah hari kerja (dan tunjangan/potongan bila ada).</p>
+    </div>`;
+
+  const form = showModal({
+    title: "Proses payroll",
+    subtitle:
+      "Jurnal otomatis: debit 5201 Upah, kredit 1206 Potongan kasbon (bila ada), kredit 1104 Kas DPM sebesar upah bersih.",
+    body,
+    submit: "Proses Payroll",
+    onSubmit: async (element) => {
+      const current = new FormData(element);
+      const items = [];
+      for (const emp of employees) {
+        const days = Number(current.get(`days-${emp.id}`) || 0);
+        const allowance = money(current.get(`allowance-${emp.id}`));
+        const deduction = money(current.get(`deduction-${emp.id}`));
+        if (days > 0 || allowance > 0 || deduction > 0) {
+          items.push({ employee_id: emp.id, days, allowance, deduction });
+        }
+      }
+      if (!items.length) throw new Error("Isi minimal satu karyawan dengan hari kerja atau tunjangan.");
+      const result = await api("/payrolls", {
+        method: "POST",
+        body: {
+          date: current.get("date"),
+          period_from: current.get("period_from") || "",
+          period_to: current.get("period_to") || "",
+          description: current.get("description") || "",
+          items,
+        },
+      });
+      await reload();
+      toast(`Payroll diproses: ${result.journal_ref || "jurnal baru"} · dibayar ${rp(result.total_net)}.`);
+    },
+  });
+
+  const totals = form.querySelector("#payroll-total");
+  const updateTotals = () => {
+    let gross = 0;
+    let deduction = 0;
+    let net = 0;
+    let count = 0;
+    for (const emp of employees) {
+      const row = form.querySelector(`tr[data-employee="${emp.id}"]`);
+      if (!row) continue;
+      const days = Number(row.querySelector(".payroll-days").value || 0);
+      const allowance = money(row.querySelector(".payroll-allowance").value);
+      const deductionValue = money(row.querySelector(".payroll-deduction").value);
+      const employeeGross = Math.round(days * (Number(emp.daily_wage) || 0)) + allowance;
+      const employeeNet = Math.max(0, employeeGross - deductionValue);
+      row.querySelector(".payroll-net").textContent = employeeGross > 0 ? rp(employeeNet) : "—";
+      if (days > 0 || allowance > 0 || deductionValue > 0) count += 1;
+      gross += employeeGross;
+      deduction += deductionValue;
+      net += employeeNet;
+    }
+    totals.textContent = count
+      ? `${count} karyawan · Upah kotor ${rp(gross)} · Potongan ${rp(deduction)} · Dibayar ${rp(net)}`
+      : "Isi jumlah hari kerja (dan tunjangan/potongan bila ada).";
+  };
+  form.querySelectorAll(".payroll-days, .payroll-allowance, .payroll-deduction").forEach((input) =>
+    input.addEventListener("input", updateTotals),
+  );
+  updateTotals();
 }
 
 /* --------------------------------------------------------------- ekspor xlsx */
@@ -5279,6 +5582,54 @@ async function handleAction(action, element) {
       return undefined;
     }
 
+    case "new-employee":
+      return openEmployeeModal();
+
+    case "edit-employee":
+      if (!id) return undefined;
+      return openEmployeeModal(id);
+
+    case "delete-employee": {
+      if (!id) return undefined;
+      const emp = (db.employees || []).find((row) => row.id === id);
+      if (!emp) return undefined;
+      const yes = await askConfirm({ title: "Hapus karyawan", message: `Hapus karyawan "${emp.name}"?` });
+      if (!yes) return undefined;
+      try {
+        await api(`/employees/${id}`, { method: "DELETE" });
+        await reload();
+        toast("Karyawan dihapus.");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return undefined;
+    }
+
+    case "new-payroll":
+      return openPayrollModal();
+
+    case "view-payroll":
+      return openPayrollDetail(id);
+
+    case "delete-payroll": {
+      if (!id) return undefined;
+      const payroll = (db.payrolls || []).find((row) => row.id === id);
+      if (!payroll) return undefined;
+      const yes = await askConfirm({
+        title: "Hapus payroll",
+        message: `Hapus payroll "${payroll.description || ""}"? Jurnal ${payroll.journal_ref || ""} dan baris Buku Kasnya ikut dihapus.`,
+      });
+      if (!yes) return undefined;
+      try {
+        await api(`/payrolls/${id}`, { method: "DELETE" });
+        await reload();
+        toast("Payroll dihapus.");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+      return undefined;
+    }
+
     case "new-asset":
       return openAssetModal();
 
@@ -5607,6 +5958,8 @@ const VIEW_MODULE = {
   "income-statement": "acct",
   "balance-sheet": "acct",
   "financial-position": "acct",
+  employees: "hr",
+  payrolls: "hr",
 };
 
 function navModuleState() {
