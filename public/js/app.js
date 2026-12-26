@@ -4887,7 +4887,7 @@ function openKasbonDetail(name) {
               .map(
                 (line) => `<tr>
               <td>${esc(fmtDate(line.date))}</td>
-              <td>${esc(line.ref || "—")}</td>
+              <td>${line.journal_id ? `<button type="button" class="journal-ref-link" data-action="view-journal" data-id="${line.journal_id}" title="Lihat rincian jurnal">${esc(line.ref || "—")}</button>` : esc(line.ref || "—")}</td>
               <td>${esc(line.memo || line.description || "—")}</td>
               <td class="num">${line.debit ? rp(line.debit) : "—"}</td>
               <td class="num">${line.credit ? rp(line.credit) : "—"}</td>
