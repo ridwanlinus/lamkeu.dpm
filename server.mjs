@@ -34,6 +34,8 @@ import {
   createJournal,
   createParty,
   createPayroll,
+  payKasbon,
+  payPayroll,
   createProject,
   createTransaction,
   createUser,
@@ -377,6 +379,7 @@ async function handleApi(req, res, url) {
       resource === "journals" ||
       resource === "employees" ||
       resource === "payrolls" ||
+      resource === "kasbons" ||
       (resource === "projects" && method !== "GET") ||
       (resource === "transactions" && method === "DELETE");
     if (blocked) {
@@ -495,8 +498,15 @@ async function handleApi(req, res, url) {
 
   if (resource === "payrolls") {
     if (!id && method === "POST") return sendJson(res, 201, await createPayroll(actor, await readJson(req)));
+    if (id && parts[3] === "pay" && method === "POST")
+      return sendJson(res, 200, await payPayroll(actor, id, await readJson(req)));
     if (id && method === "DELETE") return sendJson(res, 200, await deletePayroll(actor, id));
     throw new HttpError(405, "Metode tidak didukung untuk payroll.");
+  }
+
+  if (resource === "kasbons") {
+    if (!id && method === "POST") return sendJson(res, 201, await payKasbon(actor, await readJson(req)));
+    throw new HttpError(405, "Metode tidak didukung untuk kasbon.");
   }
 
   if (resource === "export-buku-kas" && method === "POST") {

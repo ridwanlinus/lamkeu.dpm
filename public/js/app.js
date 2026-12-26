@@ -3831,6 +3831,7 @@ const VIEWS = {
   "financial-position": financialPositionView,
   employees: employeesView,
   payrolls: payrollView,
+  hrdebts: hrDebtsView,
 };
 
 /* -------------------------------------------------------------------- modal */
@@ -4499,7 +4500,8 @@ function payrollView() {
   const rows = payrollsSorted();
   const employees = db.employees || [];
   const active = employees.filter((row) => row.status !== "Nonaktif").length;
-  const paid = rows.reduce((sum, row) => sum + (Number(row.total_net) || 0), 0);
+  const paid = rows.filter((row) => (row.status || "Dibayar") === "Dibayar").reduce((sum, row) => sum + (Number(row.total_net) || 0), 0);
+  const unpaidTotal = rows.filter((row) => (row.status || "Dibayar") !== "Dibayar").reduce((sum, row) => sum + (Number(row.total_net) || 0), 0);
   const deducted = rows.reduce((sum, row) => sum + (Number(row.total_deduction) || 0), 0);
   return `
   <header class="page-head">
@@ -4510,13 +4512,14 @@ function payrollView() {
   </header>
   <section class="kpis">
     ${kpi("Karyawan aktif", active, `${employees.length} karyawan terdaftar`)}
-    ${kpi("Total dibayar", rp(paid), `${rows.length} proses payroll`)}
+    ${kpi("Total dibayar", rp(paid), `${rows.filter((row) => (row.status || "Dibayar") === "Dibayar").length} payroll lunas`)}
+    ${kpi("Utang upah", rp(unpaidTotal), `${rows.filter((row) => (row.status || "Dibayar") !== "Dibayar").length} payroll belum dibayar`)}
     ${kpi("Potongan kasbon", rp(deducted), "Dikreditkan ke akun 1206")}
   </section>
   <article class="card">
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Pekerja</th><th class="num">Upah kotor</th><th class="num">Potongan</th><th class="num">Dibayar</th><th>Jurnal</th><th class="num">Aksi</th></tr></thead>
+        <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Pekerja</th><th class="num">Upah kotor</th><th class="num">Potongan</th><th class="num">Dibayar</th><th>Status</th><th>Jurnal</th><th class="num">Aksi</th></tr></thead>
         <tbody>
           ${rows.length
             ? rows
@@ -4528,9 +4531,11 @@ function payrollView() {
                 <td class="num">${rp(row.total_gross)}</td>
                 <td class="num">${row.total_deduction ? rp(row.total_deduction) : "—"}</td>
                 <td class="num strong">${rp(row.total_net)}</td>
+                <td><span class="chip ${row.status === "Dibayar" || !row.status ? "green" : "amber"}">${esc(row.status || "Dibayar")}</span></td>
                 <td>${row.journal_id ? `<button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}" title="Lihat rincian jurnal">${esc(row.journal_ref || "Jurnal")}</button>` : "—"}</td>
                 <td class="num">
                   <button type="button" class="btn small" data-action="view-payroll" data-id="${row.id}">Rincian</button>
+                  ${(row.status || "Dibayar") !== "Dibayar" ? `<button type="button" class="btn small primary" data-action="pay-payroll" data-id="${row.id}">Bayar</button>` : ""}
                   <button type="button" class="btn small danger" data-action="delete-payroll" data-id="${row.id}">Hapus</button>
                 </td>
               </tr>`,
@@ -4579,7 +4584,14 @@ function openPayrollDetail(payrollId) {
           </tbody>
         </table>
       </div>
-      ${row.journal_id ? `<div class="journal-detail-actions"><button type="button" class="btn small" data-action="view-journal" data-id="${row.journal_id}">Lihat jurnal ${esc(row.journal_ref || "")}</button></div>` : ""}
+      <div class="journal-detail-meta">
+        <div><span>Status pembayaran</span><strong>${esc(row.status || "Dibayar")}</strong></div>
+        ${row.payment_ref ? `<div><span>Jurnal pembayaran</span><strong>${esc(row.payment_ref)}</strong></div>` : ""}
+      </div>
+      <div class="journal-detail-actions">
+        ${row.journal_id ? `<button type="button" class="btn small" data-action="view-journal" data-id="${row.journal_id}">Lihat jurnal ${esc(row.journal_ref || "")}</button>` : ""}
+        ${(row.status || "Dibayar") !== "Dibayar" ? `<button type="button" class="btn small primary" data-action="pay-payroll" data-id="${row.id}">Bayar payroll</button>` : ""}
+      </div>
     </div>`;
   const form = showModal({
     title: `Rincian payroll ${row.description || ""}`.trim(),
@@ -4610,6 +4622,10 @@ function openPayrollModal() {
         ${field("Periode dari", `<input type="date" name="period_from" id="f-period_from" value="">`)}
         ${field("Periode sampai", `<input type="date" name="period_to" id="f-period_to" value="">`)}
       </div>
+      <div class="field-row">
+        ${field("Pembayaran", `<select name="pay_mode" id="f-pay_mode"><option value="unpaid">Belum dibayar (Utang Upah 2110)</option><option value="paid">Langsung dibayar dari kas</option></select>`)}
+        ${field("Kas (jika dibayar)", `<select name="cash_code" id="f-cash_code">${(db.cash_codes || []).map((code) => `<option value="${esc(code.code)}"${code.code === "DPM" ? " selected" : ""}>${esc(code.code)} — ${esc(code.name || "")}</option>`).join("")}</select>`)}
+      </div>
       <div class="field">
         <label>Komponen upah (hari kerja × upah harian + tunjangan − potongan kasbon)</label>
         <div class="table-wrap">
@@ -4638,7 +4654,7 @@ function openPayrollModal() {
   const form = showModal({
     title: "Proses payroll",
     subtitle:
-      "Jurnal otomatis: debit 5201 Upah, kredit 1206 Potongan kasbon (bila ada), kredit 1104 Kas DPM sebesar upah bersih.",
+      "Jurnal otomatis: debit 5201 Upah, kredit 1206 Potongan kasbon (bila ada), lalu kredit 2110 Utang Upah bila belum dibayar atau kredit kas bila langsung dibayar.",
     body,
     submit: "Proses Payroll",
     onSubmit: async (element) => {
@@ -4660,6 +4676,8 @@ function openPayrollModal() {
           period_from: current.get("period_from") || "",
           period_to: current.get("period_to") || "",
           description: current.get("description") || "",
+          pay_now: current.get("pay_mode") === "paid",
+          cash_code: current.get("cash_code") || "DPM",
           items,
         },
       });
@@ -4697,6 +4715,184 @@ function openPayrollModal() {
   );
   updateTotals();
 }
+
+
+
+/* ---------------------------------------------------------------- HRIS debts */
+
+function hrDebtsView() {
+  const d = db.hr_debts || { kasbon: [], kasbon_total: 0, utang_upah: [], utang_upah_total: 0 };
+  const unpaid = d.utang_upah || [];
+  const kasbon = d.kasbon || [];
+  const kasbonOwed = kasbon.filter((row) => (Number(row.balance) || 0) > 0);
+  return `
+  <header class="page-head">
+    <div><h1>Hutang Piutang Karyawan</h1><p>Utang upah yang belum dibayar dan piutang kasbon karyawan (akun 1206).</p></div>
+    <div class="head-actions">
+      <button class="btn primary" data-action="pay-kasbon">+ Catat pelunasan kasbon</button>
+    </div>
+  </header>
+  <section class="kpis">
+    ${kpi("Utang upah", rp(d.utang_upah_total || 0), `${unpaid.length} payroll belum dibayar`)}
+    ${kpi("Piutang kasbon", rp(d.kasbon_total || 0), `${kasbonOwed.length} karyawan menunggak`)}
+    ${kpi("Total kasbon tercatat", rp(kasbon.reduce((s, r) => s + (Number(r.debit) || 0), 0)), "Debit akun 1206")}
+  </section>
+  <article class="card">
+    <h3>Utang upah (payroll belum dibayar)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tanggal</th><th>Keterangan</th><th class="num">Dibayar (net)</th><th>Jurnal</th><th class="num">Aksi</th></tr></thead>
+        <tbody>
+          ${unpaid.length
+            ? unpaid
+                .map(
+                  (row) => `<tr>
+                <td>${esc(fmtDate(row.date))}</td>
+                <td>${esc(row.description || "—")}</td>
+                <td class="num strong">${rp(row.total_net)}</td>
+                <td>${row.journal_id ? `<button type="button" class="journal-ref-link" data-action="view-journal" data-id="${row.journal_id}" title="Lihat rincian jurnal">${esc(row.journal_ref || "Jurnal")}</button>` : "—"}</td>
+                <td class="num">
+                  <button type="button" class="btn small" data-action="view-payroll" data-id="${row.id}">Rincian</button>
+                  <button type="button" class="btn small primary" data-action="pay-payroll" data-id="${row.id}">Bayar</button>
+                </td>
+              </tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="5"><p class="empty">Tidak ada utang upah. Semua payroll sudah dibayar.</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>
+  <article class="card">
+    <h3>Piutang karyawan (kasbon)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Karyawan</th><th class="num">Kasbon baru</th><th class="num">Potongan/lunas</th><th class="num">Saldo</th><th>Transaksi terakhir</th><th class="num">Aksi</th></tr></thead>
+        <tbody>
+          ${kasbon.length
+            ? kasbon
+                .map(
+                  (row) => `<tr>
+                <td class="strong">${esc(row.name)}</td>
+                <td class="num">${rp(row.debit)}</td>
+                <td class="num">${rp(row.credit)}</td>
+                <td class="num strong">${rp(row.balance)}</td>
+                <td>${row.last_date ? esc(fmtDate(row.last_date)) : "—"}</td>
+                <td class="num">
+                  <button type="button" class="btn small" data-action="view-kasbon" data-name="${esc(row.name)}">Rincian</button>
+                </td>
+              </tr>`,
+                )
+                .join("")
+            : `<tr><td colspan="6"><p class="empty">Belum ada transaksi kasbon (akun 1206).</p></td></tr>`}
+        </tbody>
+      </table>
+    </div>
+  </article>
+  `;
+}
+
+function openPayPayrollModal(payrollId) {
+  const row = (db.payrolls || []).find((item) => item.id === Number(payrollId));
+  if (!row) return toast("Payroll tidak ditemukan.", "error");
+  const cashCodes = db.cash_codes || [];
+  const body = `
+    <div class="form-grid">
+      <div class="field-row">
+        ${field("Tanggal pembayaran", `<input type="date" name="date" id="f-date" value="${todayIso()}">`)}
+        ${field("Bayar dari kas", `<select name="cash_code" id="f-cash_code">${cashCodes.map((code) => `<option value="${esc(code.code)}"${code.code === "DPM" ? " selected" : ""}>${esc(code.code)} — ${esc(code.name || "")}</option>`).join("")}</select>`)}
+      </div>
+      <p class="modal-text">Payroll <strong>${esc(row.description || "")}</strong> sebesar <strong>${rp(row.total_net)}</strong> akan dibayar penuh dari kas terpilih.</p>
+    </div>`;
+  showModal({
+    title: "Bayar payroll",
+    subtitle: "Buat jurnal pelunasan: debit 2110 Utang Upah, kredit akun kas.",
+    body,
+    submit: "Bayar",
+    onSubmit: async (element) => {
+      const data = new FormData(element);
+      await api(`/payrolls/${row.id}/pay`, {
+        method: "POST",
+        body: { date: data.get("date"), cash_code: data.get("cash_code") },
+      });
+      await reload();
+      toast(`Payroll dibayar: ${rp(row.total_net)}.`);
+    },
+  });
+}
+
+function openPayKasbonModal() {
+  const employees = db.employees || [];
+  const cashCodes = db.cash_codes || [];
+  const body = `
+    <div class="form-grid">
+      <div class="field-row">
+        ${field("Karyawan", `<select name="employee_name" id="f-employee_name">${employees.map((emp) => `<option value="${esc(emp.name)}">${esc(emp.name)}</option>`).join("")}</select>`)}
+        ${field("Jumlah", `<input type="text" name="amount" id="f-amount" data-money inputmode="numeric" value="" placeholder="0">`)}
+      </div>
+      <div class="field-row">
+        ${field("Tanggal", `<input type="date" name="date" id="f-date" value="${todayIso()}">`)}
+        ${field("Terima di kas", `<select name="cash_code" id="f-cash_code">${cashCodes.map((code) => `<option value="${esc(code.code)}"${code.code === "DPM" ? " selected" : ""}>${esc(code.code)} — ${esc(code.name || "")}</option>`).join("")}</select>`)}
+      </div>
+      ${field("Keterangan", textInput("description", "", "Opsional — mis. Pelunasan kasbon"))}
+    </div>`;
+  showModal({
+    title: "Catat pelunasan kasbon",
+    subtitle: "Buat jurnal: debit akun kas, kredit 1206 Piutang Karyawan.",
+    body,
+    submit: "Simpan",
+    onSubmit: async (element) => {
+      const data = new FormData(element);
+      await api("/kasbons", {
+        method: "POST",
+        body: {
+          employee_name: data.get("employee_name"),
+          amount: money(data.get("amount")),
+          date: data.get("date"),
+          cash_code: data.get("cash_code"),
+          description: data.get("description"),
+        },
+      });
+      await reload();
+      toast("Pelunasan kasbon dicatat.");
+    },
+  });
+}
+
+function openKasbonDetail(name) {
+  const bucket = (db.hr_debts && (db.hr_debts.kasbon || []).find((row) => row.name === name)) || null;
+  if (!bucket) return toast("Data kasbon tidak ditemukan.", "error");
+  const body = `
+    <div class="journal-detail">
+      <div class="journal-detail-meta">
+        <div><span>Karyawan</span><strong>${esc(bucket.name)}</strong></div>
+        <div><span>Saldo</span><strong>${rp(bucket.balance)}</strong></div>
+      </div>
+      <div class="table-wrap">
+        <table class="journal-detail-table">
+          <thead><tr><th>Tanggal</th><th>Ref</th><th>Uraian</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
+          <tbody>
+            ${bucket.lines
+              .map(
+                (line) => `<tr>
+              <td>${esc(fmtDate(line.date))}</td>
+              <td>${esc(line.ref || "—")}</td>
+              <td>${esc(line.memo || line.description || "—")}</td>
+              <td class="num">${line.debit ? rp(line.debit) : "—"}</td>
+              <td class="num">${line.credit ? rp(line.credit) : "—"}</td>
+            </tr>`,
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+  const form = showModal({ title: `Rincian kasbon ${bucket.name}`, subtitle: "Mutasi akun 1206 per karyawan.", body, submit: "Tutup", onSubmit: async () => {} });
+  form.classList.add("modal-card-wide");
+  form.querySelector("[data-cancel]").hidden = true;
+  return undefined;
+}
+
 
 /* --------------------------------------------------------------- ekspor xlsx */
 
@@ -5630,6 +5826,19 @@ async function handleAction(action, element) {
       return undefined;
     }
 
+    case "pay-payroll":
+      if (!id) return undefined;
+      return openPayPayrollModal(id);
+
+    case "pay-kasbon":
+      return openPayKasbonModal();
+
+    case "view-kasbon": {
+      const name = element.dataset.name;
+      if (!name) return undefined;
+      return openKasbonDetail(name);
+    }
+
     case "new-asset":
       return openAssetModal();
 
@@ -5960,6 +6169,7 @@ const VIEW_MODULE = {
   "financial-position": "acct",
   employees: "hr",
   payrolls: "hr",
+  hrdebts: "hr",
 };
 
 function navModuleState() {
