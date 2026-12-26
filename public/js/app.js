@@ -5036,6 +5036,7 @@ function dailyAttendanceView() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const employees = (db.employees || []).filter((e) => e.status !== "Nonaktif").sort((a, b) => String(a.name).localeCompare(String(b.name), "id"));
   const byKey = new Map((db.daily_attendances || []).map((r) => [`${r.employee_id}|${r.date}`, r]));
+  const codeLabel = { OFF: "Libur", "1": "HK", "0.5": "Standby", S: "Sakit", I: "Izin", A: "Alpha" };
   const options = ["OFF", "1", "0.5", "S", "I", "A"];
   return `
   <header class="page-head">
@@ -5070,7 +5071,7 @@ function dailyAttendanceView() {
                 const lembur = rec?.lembur || 0;
                 return `<td style="padding:4px">
                   <select class="daily-code" data-emp="${emp.id}" data-date="${d}" style="width:60px;font-size:12px">
-                    ${options.map((o) => `<option value="${o}"${o === val ? " selected" : ""}>${o}</option>`).join("")}
+                    ${options.map((o) => `<option value="${o}"${o === val ? " selected" : ""}>${codeLabel[o]}</option>`).join("")}
                   </select>
                   <input type="number" class="daily-lembur" data-emp="${emp.id}" data-date="${d}" min="0" step="0.5" value="${lembur || ""}" placeholder="LB" title="Lembur (jam/kali)" style="width:44px;font-size:12px">
                 </td>`;
@@ -5082,6 +5083,7 @@ function dailyAttendanceView() {
         </tbody>
       </table>
     </div>
+    <p class="modal-text" style="margin-top:8px;font-size:12px">Keterangan: HK = hari kerja penuh · Standby = setengah hari · Sakit/Izin/Alpha · Libur = tidak kerja. Kolom LB = lembur (jam/kali).</p>
   </article>`;
 }
 
