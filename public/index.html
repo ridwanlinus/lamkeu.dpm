@@ -24,17 +24,9 @@
       </div>
 
       <nav class="nav" id="main-nav" aria-label="Menu utama">
-        <div class="nav-module" data-module="home">
-          <button type="button" class="nav-section nav-toggle" data-nav-toggle aria-expanded="true" aria-controls="nav-mod-home">
-            <span>BERANDA</span>
-            <svg class="chev" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-              <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-          <div class="nav-group" id="nav-mod-home">
-            <a href="#/home" data-route="home" title="Halaman utama dengan akses cepat ke semua modul">Beranda</a>
-          </div>
-        </div>
+        <a href="#/home" data-route="home" class="nav-home-link" title="Halaman utama dengan akses cepat ke semua modul" style="display:flex;align-items:center;gap:8px;padding:10px 14px;font-weight:700;text-decoration:none;color:inherit">
+          <span style="font-size:18px">🏠</span> Beranda
+        </a>
 
         <div class="nav-module" data-module="transaction">
           <button type="button" class="nav-section nav-toggle" data-nav-toggle aria-expanded="true" aria-controls="nav-mod-transaction">

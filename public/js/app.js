@@ -3811,54 +3811,30 @@ function initCashflowCarousel() {
 
 function homeView() {
   const modules = [
-    { route: "transactions", title: "Transaksi", desc: "Kas masuk & keluar", icon: "💸", mod: "TRANSAKSI" },
-    { route: "ledger", title: "Buku Kas Proyek", desc: "Buku kas per proyek", icon: "📒", mod: "TRANSAKSI" },
-    { route: "overview", title: "Dashboard", desc: "Ringkasan keuangan", icon: "📊", mod: "DASHBOARD" },
-    { route: "reports", title: "Laporan Kas", desc: "Laporan kas proyek & pihak", icon: "🧾", mod: "LAPORAN" },
-    { route: "journals", title: "Jurnal Umum", desc: "Debit/kredit COA", icon: "📘", mod: "LAPORAN" },
-    { route: "coa", title: "Chart of Accounts", desc: "Daftar akun COA", icon: "🗂️", mod: "AKUNTANSI" },
-    { route: "jurnal-efektif", title: "Jurnal Efektif", desc: "Semua baris jurnal", icon: "📑", mod: "AKUNTANSI" },
-    { route: "general-ledger", title: "General Ledger", desc: "Mutasi per akun", icon: "📚", mod: "AKUNTANSI" },
-    { route: "trial-balance", title: "Trial Balance", desc: "Neraca saldo", icon: "⚖️", mod: "AKUNTANSI" },
-    { route: "income-statement", title: "Laba Rugi", desc: "Pendapatan & beban", icon: "📈", mod: "AKUNTANSI" },
-    { route: "balance-sheet", title: "Balance Sheet", desc: "Aset, liabilitas, ekuitas", icon: "🏦", mod: "AKUNTANSI" },
-    { route: "financial-position", title: "Posisi Keuangan", desc: "12 bulan terakhir", icon: "🗓️", mod: "AKUNTANSI" },
-    { route: "assets", title: "Aset Perusahaan", desc: "Aset tetap & penyusutan", icon: "🏗️", mod: "KEUANGAN" },
-    { route: "employees", title: "Karyawan", desc: "Data karyawan", icon: "👷", mod: "HRIS" },
-    { route: "payrolls", title: "Payroll", desc: "Upah & jurnal gaji", icon: "💰", mod: "HRIS" },
-    { route: "hrdebts", title: "Hutang Piutang", desc: "Utang upah & kasbon", icon: "🤝", mod: "HRIS" },
-    { route: "projects", title: "Proyek", desc: "Master proyek", icon: "🏢", mod: "MASTER" },
-    { route: "categories", title: "Kategori", desc: "Kategori arus kas", icon: "🏷️", mod: "MASTER" },
-    { route: "cash-codes", title: "Kode Kas", desc: "Master kode kas", icon: "🔖", mod: "MASTER" },
-    { route: "parties", title: "Pihak", desc: "Vendor & penerima", icon: "👥", mod: "MASTER" },
-    { route: "users", title: "Pengguna", desc: "Akun & perusahaan", icon: "⚙️", mod: "PENGATURAN" },
+    { route: "home", title: "Beranda", icon: "🏠" },
+    { route: "transactions", title: "Transaksi", icon: "💸" },
+    { route: "overview", title: "Dashboard", icon: "📊" },
+    { route: "reports", title: "Laporan", icon: "🧾" },
+    { route: "coa", title: "Akuntansi", icon: "🗂️" },
+    { route: "assets", title: "Keuangan", icon: "🏗️" },
+    { route: "employees", title: "HRIS", icon: "👷" },
+    { route: "projects", title: "Master", icon: "🏢" },
+    { route: "users", title: "Pengaturan", icon: "⚙️" },
   ];
-  const groups = [];
-  for (const m of modules) {
-    if (!groups.length || groups[groups.length - 1].mod !== m.mod) groups.push({ mod: m.mod, items: [] });
-    groups[groups.length - 1].items.push(m);
-  }
   return `
   <header class="page-head">
     <div>
       <h1>Beranda</h1>
-      <p>Akses cepat ke semua modul LamanKeuangan.</p>
+      <p>Pilih modul yang ingin dibuka.</p>
     </div>
   </header>
-  ${groups.map((g) => `
-    <article class="card" style="margin-bottom:16px">
-      <p class="modal-text" style="font-weight:700;letter-spacing:.04em;margin-bottom:12px">${esc(g.mod)}</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px">
-        ${g.items.map((m) => `
-          <a href="#/${m.route}" style="display:flex;gap:12px;align-items:flex-start;padding:14px;border:1px solid var(--line,#e5e7eb);border-radius:10px;text-decoration:none;color:inherit;background:var(--card,#fff)">
-            <span style="font-size:26px;line-height:1">${m.icon}</span>
-            <span>
-              <strong style="display:block;font-size:13px">${esc(m.title)}</strong>
-              <small style="color:var(--muted,#6b7280);font-size:11px">${esc(m.desc)}</small>
-            </span>
-          </a>`).join("")}
-      </div>
-    </article>`).join("")}`;
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:16px">
+    ${modules.map((m) => `
+      <a href="#/${m.route}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:24px 12px;border:1px solid var(--line,#e5e7eb);border-radius:12px;text-decoration:none;color:inherit;background:var(--card,#fff)">
+        <span style="font-size:34px;line-height:1">${m.icon}</span>
+        <strong style="font-size:13px">${esc(m.title)}</strong>
+      </a>`).join("")}
+  </div>`;
 }
 
 const VIEWS = {
